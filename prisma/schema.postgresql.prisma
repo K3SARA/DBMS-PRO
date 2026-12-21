@@ -153,6 +153,10 @@ model LorryLoadingItem {
   returnedQty     Int          @default(0) // Returned back to warehouse at settlement (regular)
   returnedFreeQty Int          @default(0) // Returned back to warehouse at settlement (free issue)
   discrepancyQty  Int          @default(0) // Difference (loaded - sold - free - returned)
+  carriedInQty          Float          @default(0) // Stock already on the lorry when this gate pass opened (after a cash-only settlement)
+  carriedInFreeQty      Float          @default(0) // Free issue stock carried in the same way
+  carriedOutQty         Float          @default(0) // Left on the lorry at a cash-only settlement, carried to the next gate pass
+  carriedOutFreeQty     Float          @default(0) // Free issue stock carried out the same way
 
   @@index([loadingId])
   @@index([productId])

@@ -157,7 +157,8 @@ export const LorryService = {
     returns: { productId: string; returnedQty: number; returnedFreeQty?: number }[];
     cashHandover: number;
     notes?: string;
-  }) => api.post<LorryLoading>(`/lorries/${id}/settle`, payload).then(r => r.data),
+    cashOnly?: boolean;
+  }) => api.post<LorryLoading & { cashOnly?: boolean; carriedUnits?: number; nextLoadingNumber?: string | null }>(`/lorries/${id}/settle`, payload).then(r => r.data),
   createTransfer: (payload: {
     paperSlipNumber?: string;
     fromLorryId: string;
@@ -582,3 +583,12 @@ export const HrService = {
     api.get<HrPayrollSummary>('/hr/summary').then(r => r.data)
 };
 
+
+// In-app AI assistant (admins only). Answers can take a while when several lookups are needed.
+export type AssistantMessage = { role: 'user' | 'assistant'; content: string };
+export const AssistantService = {
+  chat: (userId: string, messages: AssistantMessage[]) =>
+    api
+      .post<{ reply: string }>('/assistant/chat', { userId, messages }, { timeout: 120000 })
+      .then(r => r.data.reply)
+};

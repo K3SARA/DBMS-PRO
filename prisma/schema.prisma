@@ -145,6 +145,10 @@ model LorryLoadingItem {
   transferredOutFreeQty Float          @default(0) // Transferred to another lorry (free promo)
   transferredInQty      Float          @default(0) // Received from another lorry (regular)
   transferredInFreeQty  Float          @default(0) // Received from another lorry (free promo)
+  carriedInQty          Float          @default(0) // Stock already on the lorry when this gate pass opened (after a cash-only settlement)
+  carriedInFreeQty      Float          @default(0) // Free issue stock carried in the same way
+  carriedOutQty         Float          @default(0) // Left on the lorry at a cash-only settlement, carried to the next gate pass
+  carriedOutFreeQty     Float          @default(0) // Free issue stock carried out the same way
   soldQty               Float          @default(0) // Sum of sales recorded via paper bills
   freeQty               Float          @default(0) // Free promotional units issued
   returnedQty           Float          @default(0) // Returned back to warehouse at settlement (regular)

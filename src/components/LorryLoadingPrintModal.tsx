@@ -52,12 +52,16 @@ export const LorryLoadingPrintModal: React.FC<LorryLoadingPrintModalProps> = ({
   if (!isOpen || !loading) return null;
 
   // Calculate totals
-  const totalRegularUnits = loading.items.reduce((sum, item) => sum + (item.loadedQty || 0), 0);
-  const totalFreeUnits = loading.items.reduce((sum, item) => sum + (item.loadedFreeQty || 0), 0);
+  // Stock already on the lorry from a cash-only settlement is part of what this gate pass carries
+  const regOf = (item: any) => (item.loadedQty || 0) + (item.carriedInQty || 0);
+  const freeOf = (item: any) => (item.loadedFreeQty || 0) + (item.carriedInFreeQty || 0);
+  const totalRegularUnits = loading.items.reduce((sum, item) => sum + regOf(item), 0);
+  const totalFreeUnits = loading.items.reduce((sum, item) => sum + freeOf(item), 0);
+  const totalCarriedUnits = loading.items.reduce((sum, item) => sum + (item.carriedInQty || 0) + (item.carriedInFreeQty || 0), 0);
   const grandTotalUnits = totalRegularUnits + totalFreeUnits;
   const totalEstimatedValue = loading.items.reduce((sum, item) => {
     const price = item.product?.unitPrice || 0;
-    return sum + (item.loadedQty || 0) * price;
+    return sum + regOf(item) * price;
   }, 0);
 
   const loadDate = new Date(loading.date || loading.createdAt || new Date());
@@ -273,8 +277,8 @@ export const LorryLoadingPrintModal: React.FC<LorryLoadingPrintModalProps> = ({
 
               <div className="space-y-2">
                 {loading.items.map((item, idx) => {
-                  const reg = item.loadedQty || 0;
-                  const free = item.loadedFreeQty || 0;
+                  const reg = regOf(item);
+                  const free = freeOf(item);
                   const price = item.product?.unitPrice || 0;
                   const lineTotal = reg * price;
 
@@ -307,6 +311,12 @@ export const LorryLoadingPrintModal: React.FC<LorryLoadingPrintModalProps> = ({
                   <div className="flex justify-between">
                     <span>Free Issue Units:</span>
                     <span className="font-mono">+{totalFreeUnits} free</span>
+                  </div>
+                )}
+                {totalCarriedUnits > 0 && (
+                  <div className="flex justify-between">
+                    <span>Incl. Carried Over:</span>
+                    <span className="font-mono">{totalCarriedUnits} units</span>
                   </div>
                 )}
                 <div className="flex justify-between border-t border-black border-dashed pt-1 font-black text-xs">
@@ -435,8 +445,8 @@ export const LorryLoadingPrintModal: React.FC<LorryLoadingPrintModalProps> = ({
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {loading.items.map((item, idx) => {
-                      const reg = item.loadedQty || 0;
-                      const free = item.loadedFreeQty || 0;
+                      const reg = regOf(item);
+                      const free = freeOf(item);
                       const price = item.product?.unitPrice || 0;
                       const lineTotal = reg * price;
 

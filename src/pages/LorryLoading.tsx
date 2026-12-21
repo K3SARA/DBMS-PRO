@@ -1022,7 +1022,7 @@ export const LorryLoading: React.FC<LorryLoadingProps> = ({ isActive = true }) =
                         {item.product.name}
                       </span>
                       <div className="flex items-center gap-2 text-[11px] font-mono">
-                        <span className="text-slate-500">{item.loadedQty} loaded</span>
+                        <span className="text-slate-500">{item.loadedQty} loaded{(item.carriedInQty || 0) + (item.carriedInFreeQty || 0) > 0 ? ` +${(item.carriedInQty || 0) + (item.carriedInFreeQty || 0)} carried` : ''}</span>
                         <span className="text-emerald-600 font-bold">({item.soldQty} sold)</span>
                       </div>
                     </div>

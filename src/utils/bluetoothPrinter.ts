@@ -708,10 +708,13 @@ export function build80mmEscPosLorryLoading(
   let totalRegularUnits = 0;
   let totalFreeUnits = 0;
   let totalEstimatedValue = 0;
+  let totalCarriedUnits = 0;
 
   loading.items.forEach((item, idx) => {
-    const reg = item.loadedQty || 0;
-    const free = item.loadedFreeQty || 0;
+    // Stock carried over from a cash-only settlement is on the lorry too
+    const reg = (item.loadedQty || 0) + (item.carriedInQty || 0);
+    const free = (item.loadedFreeQty || 0) + (item.carriedInFreeQty || 0);
+    totalCarriedUnits += (item.carriedInQty || 0) + (item.carriedInFreeQty || 0);
     const price = item.product?.unitPrice || 0;
     const itemValue = reg * price;
 
@@ -732,6 +735,9 @@ export function build80mmEscPosLorryLoading(
   addLine(padTwoColumns('TOTAL REGULAR UNITS:', `${totalRegularUnits}`));
   if (totalFreeUnits > 0) {
     addLine(padTwoColumns('TOTAL FREE ISSUE:', `${totalFreeUnits}`));
+  }
+  if (totalCarriedUnits > 0) {
+    addLine(padTwoColumns('INCL. CARRIED OVER:', `${totalCarriedUnits}`));
   }
   addLine(padTwoColumns('GRAND TOTAL UNITS:', `${totalRegularUnits + totalFreeUnits} units`));
   addBytes(COMMANDS.DOUBLE_HEIGHT);

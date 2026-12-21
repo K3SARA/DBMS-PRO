@@ -28,6 +28,7 @@ import { Login } from './pages/Login';
 import { RepMobilePortal } from './pages/RepMobilePortal';
 import { InvoiceModal } from './components/InvoiceModal';
 import { BillEditModal } from './components/BillEditModal';
+import { AssistantChat } from './components/AssistantChat';
 import { CurrencyProvider, useCurrency, CURRENCIES } from './context/CurrencyContext';
 import { Order, User } from './types';
 import { stopRepBackgroundTracking } from './services/backgroundLocation';
@@ -348,6 +349,7 @@ export const AppContent: React.FC = () => {
           }}
         />
       )}
+      {currentUser.role === 'ADMIN' && <AssistantChat userId={currentUser.id} />}
       {idleWarning}
     </div>
   );

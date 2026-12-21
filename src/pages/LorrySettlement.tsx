@@ -31,6 +31,8 @@ interface ReturnRow {
   transferredInFreeQty: number;
   transferredOutQty: number;
   transferredOutFreeQty: number;
+  carriedInQty: number;
+  carriedInFreeQty: number;
   soldQty: number;
   freeQty: number;
   expectedRemaining: number;
@@ -50,6 +52,8 @@ export const LorrySettlement: React.FC<LorrySettlementProps> = ({ isActive }) =>
   const [returnRows, setReturnRows] = useState<ReturnRow[]>([]);
   const [cashHandover, setCashHandover] = useState<string>('');
   const [notes, setNotes] = useState<string>('');
+  // Cash only: hand over the cash and close this gate pass; the stock stays on the lorry and opens the next one
+  const [cashOnly, setCashOnly] = useState<boolean>(false);
 
   // Quick Route Expense Modal
   const [isExpenseModalOpen, setIsExpenseModalOpen] = useState<boolean>(false);
@@ -106,10 +110,11 @@ export const LorrySettlement: React.FC<LorrySettlementProps> = ({ isActive }) =>
           const totalOutflow = item.soldQty + (item.freeQty || 0);
           const trfIn = (item.transferredInQty || 0) + (item.transferredInFreeQty || 0);
           const trfOut = (item.transferredOutQty || 0) + (item.transferredOutFreeQty || 0);
-          const totalNetLoaded = Math.max(0, (item.loadedQty + (item.loadedFreeQty || 0) + trfIn) - trfOut);
+          const carriedIn = (item.carriedInQty || 0) + (item.carriedInFreeQty || 0);
+          const totalNetLoaded = Math.max(0, (item.loadedQty + (item.loadedFreeQty || 0) + trfIn + carriedIn) - trfOut);
           const expected = roundQ(Math.max(0, totalNetLoaded - totalOutflow));
           
-          const netRegularAvailable = Math.max(0, (item.loadedQty + (item.transferredInQty || 0) - (item.transferredOutQty || 0)) - item.soldQty);
+          const netRegularAvailable = Math.max(0, (item.loadedQty + (item.transferredInQty || 0) + (item.carriedInQty || 0) - (item.transferredOutQty || 0)) - item.soldQty);
           const retRegular = roundQ(Math.min(expected, netRegularAvailable));
           const retFree = roundQ(Math.max(0, expected - retRegular));
           return {
@@ -122,6 +127,8 @@ export const LorrySettlement: React.FC<LorrySettlementProps> = ({ isActive }) =>
             transferredInFreeQty: item.transferredInFreeQty || 0,
             transferredOutQty: item.transferredOutQty || 0,
             transferredOutFreeQty: item.transferredOutFreeQty || 0,
+            carriedInQty: item.carriedInQty || 0,
+            carriedInFreeQty: item.carriedInFreeQty || 0,
             soldQty: item.soldQty,
             freeQty: item.freeQty || 0,
             expectedRemaining: expected,
@@ -147,6 +154,7 @@ export const LorrySettlement: React.FC<LorrySettlementProps> = ({ isActive }) =>
     setSelectedLorryId(lorryId);
     setSuccessMessage(null);
     setErrorMessage(null);
+    setCashOnly(false);
     fetchLoading(lorryId);
   };
 
@@ -165,7 +173,9 @@ export const LorrySettlement: React.FC<LorrySettlementProps> = ({ isActive }) =>
     }, 0);
   };
 
-  const totalDiscrepancy = calculateTotalDiscrepancy();
+  const totalDiscrepancy = cashOnly ? 0 : calculateTotalDiscrepancy();
+  const stockStaying = roundQ(returnRows.reduce((acc, r) => acc + r.expectedRemaining, 0));
+  const carriedInUnits = roundQ(returnRows.reduce((acc, r) => acc + r.carriedInQty + r.carriedInFreeQty, 0));
   const totalRouteExpenses = activeLoading?.expenses?.reduce((acc, e) => acc + e.amount, 0) || 0;
   const netExpectedCash = Math.max(0, (activeLoading?.cashCollected || 0) - totalRouteExpenses);
   const cashDifference = (parseFloat(cashHandover) || 0) - netExpectedCash;
@@ -212,6 +222,10 @@ export const LorrySettlement: React.FC<LorrySettlementProps> = ({ isActive }) =>
 
     setErrorMessage(null);
     setSuccessMessage(null);
+    if (cashOnly && !window.confirm(
+      `Settle cash only for ${selectedLorry?.vehicleNumber}?\n\nGate pass ${activeLoading.loadingNumber} closes with a cash handover of Rs. ${(parseFloat(cashHandover) || 0).toFixed(2)}. ` +
+      `The stock stays on the lorry and starts a new gate pass. Nothing goes back to the warehouse.\n\nMake sure the rep's phone has sent all its bills first.`
+    )) return;
 
     try {
       setSubmitting(true);
@@ -223,13 +237,20 @@ export const LorrySettlement: React.FC<LorrySettlementProps> = ({ isActive }) =>
           returnedFreeQty: r.returnedFreeQty || 0
         })),
         cashHandover: parseFloat(cashHandover) || 0,
-        notes: notes.trim() || undefined
+        notes: notes.trim() || undefined,
+        cashOnly
       };
 
-      await LorryService.settleLorry(selectedLorryId, payload);
+      const result = await LorryService.settleLorry(selectedLorryId, cashOnly ? { ...payload, returns: [] } : payload);
       setSuccessMessage(
-        `Lorry ${selectedLorry?.vehicleNumber} day settlement completed! Unsold stock credited back to Central Warehouse.`
+        result.cashOnly
+          ? `Cash settled for lorry ${selectedLorry?.vehicleNumber}. Gate pass ${activeLoading.loadingNumber} closed; ` +
+            (result.nextLoadingNumber
+              ? `${formatQty(result.carriedUnits || 0)} units stay on the lorry on new gate pass ${result.nextLoadingNumber}.`
+              : 'nothing was left on the lorry.')
+          : `Lorry ${selectedLorry?.vehicleNumber} day settlement completed! Unsold stock credited back to Central Warehouse.`
       );
+      setCashOnly(false);
 
       // Refresh
       await loadLorries();
@@ -312,6 +333,28 @@ export const LorrySettlement: React.FC<LorrySettlementProps> = ({ isActive }) =>
       {/* Settlement Section */}
       {activeLoading ? (
         <form onSubmit={handleCompleteSettlement} className="space-y-4 sm:space-y-6">
+          {/* Settlement type */}
+          <div className="bg-white rounded-2xl sm:rounded-3xl border border-slate-200/80 shadow-2xs p-3 sm:p-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setCashOnly(false)}
+                className={`text-left p-3 rounded-xl border transition ${!cashOnly ? 'bg-emerald-50 border-emerald-400 ring-1 ring-emerald-400' : 'bg-white border-slate-200 hover:border-slate-300'}`}
+              >
+                <span className="block text-sm font-bold text-slate-900">Full settlement (unload)</span>
+                <span className="block text-xs text-slate-500 mt-0.5">Count the stock, unsold items go back to the warehouse, lorry ends at 0.</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setCashOnly(true)}
+                className={`text-left p-3 rounded-xl border transition ${cashOnly ? 'bg-amber-50 border-amber-400 ring-1 ring-amber-400' : 'bg-white border-slate-200 hover:border-slate-300'}`}
+              >
+                <span className="block text-sm font-bold text-slate-900">Cash only (stock stays on lorry)</span>
+                <span className="block text-xs text-slate-500 mt-0.5">Take the cash handover only. Items stay on the lorry and carry to a new gate pass.</span>
+              </button>
+            </div>
+          </div>
+
           {/* Quick Metrics */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-4">
             <div className="bg-white p-4 sm:p-5 rounded-2xl sm:rounded-3xl border border-slate-200/80 shadow-2xs">
@@ -321,7 +364,10 @@ export const LorrySettlement: React.FC<LorrySettlementProps> = ({ isActive }) =>
               <span className="text-lg sm:text-2xl font-bold text-slate-900 mt-1 block font-mono">
                 {activeLoading.totalLoadedItems} Units
               </span>
-              <span className="text-xs text-slate-500 truncate block mt-0.5">Gate Pass: {activeLoading.loadingNumber}</span>
+              <span className="text-xs text-slate-500 truncate block mt-0.5">
+                Gate Pass: {activeLoading.loadingNumber}
+                {carriedInUnits > 0 && <span className="block text-amber-700 font-semibold">+{formatQty(carriedInUnits)} carried over</span>}
+              </span>
             </div>
 
             <div className="bg-white p-4 sm:p-5 rounded-2xl sm:rounded-3xl border border-slate-200/80 shadow-2xs">
@@ -352,16 +398,16 @@ export const LorrySettlement: React.FC<LorrySettlementProps> = ({ isActive }) =>
 
             <div className="bg-white p-4 sm:p-5 rounded-2xl sm:rounded-3xl border border-slate-200/80 shadow-2xs">
               <span className="text-xs font-bold text-slate-500 uppercase tracking-wider block">
-                Stock Discrepancy
+                {cashOnly ? 'Stays on Lorry' : 'Stock Discrepancy'}
               </span>
               <span
-                className={`text-lg sm:text-2xl font-bold mt-1 block font-mono ${totalDiscrepancy > 0 ? 'text-rose-600' : 'text-slate-900'
+                className={`text-lg sm:text-2xl font-bold mt-1 block font-mono ${cashOnly ? 'text-amber-700' : totalDiscrepancy > 0 ? 'text-rose-600' : 'text-slate-900'
                   }`}
               >
-                {totalDiscrepancy} Units
+                {cashOnly ? formatQty(stockStaying) : totalDiscrepancy} Units
               </span>
               <span className="text-xs text-slate-500 block mt-0.5">
-                {totalDiscrepancy === 0 ? 'Exact match' : 'Shortage'}
+                {cashOnly ? 'Carried to the next gate pass' : totalDiscrepancy === 0 ? 'Exact match' : 'Shortage'}
               </span>
             </div>
           </div>
@@ -370,10 +416,12 @@ export const LorrySettlement: React.FC<LorrySettlementProps> = ({ isActive }) =>
           <div className="bg-white rounded-2xl sm:rounded-3xl border border-slate-200/80 shadow-2xs p-4 sm:p-6 space-y-3 sm:space-y-4">
             <div className="border-b border-slate-100 pb-3">
               <h3 className="text-sm sm:text-base font-bold text-slate-900 uppercase tracking-wider">
-                Item Reconciliation & Unsold Return
+                {cashOnly ? 'Stock Staying on the Lorry' : 'Item Reconciliation & Unsold Return'}
               </h3>
               <p className="text-xs text-slate-400 mt-0.5">
-                Verify returned physical items. Returned units will be added back to warehouse stock.
+                {cashOnly
+                  ? 'No counting now. These items stay on the lorry and are counted at the next full settlement.'
+                  : 'Verify returned physical items. Returned units will be added back to warehouse stock.'}
               </p>
             </div>
 
@@ -386,9 +434,9 @@ export const LorrySettlement: React.FC<LorrySettlementProps> = ({ isActive }) =>
                     <th className="py-3 px-3.5 text-center">Route Transfer</th>
                     <th className="py-3 px-3.5 text-center">Paid Sold</th>
                     <th className="py-3 px-3.5 text-center">Free Issued</th>
-                    <th className="py-3 px-3.5 text-center">Expected Left</th>
-                    <th className="py-3 px-3.5 text-center">Actual Returned</th>
-                    <th className="py-3 px-3.5 text-right">Shortage</th>
+                    <th className="py-3 px-3.5 text-center">{cashOnly ? 'Stays on Lorry' : 'Expected Left'}</th>
+                    {!cashOnly && <th className="py-3 px-3.5 text-center">Actual Returned</th>}
+                    {!cashOnly && <th className="py-3 px-3.5 text-right">Shortage</th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -405,6 +453,11 @@ export const LorrySettlement: React.FC<LorrySettlementProps> = ({ isActive }) =>
                           {formatQty(row.loadedQty)} {row.unit}
                           {row.loadedFreeQty > 0 && (
                             <span className="text-[10px] text-blue-600 block">+{formatQty(row.loadedFreeQty)} free</span>
+                          )}
+                          {row.carriedInQty + row.carriedInFreeQty > 0 && (
+                            <span className="text-[10px] text-amber-700 block" title="Already on the lorry from the previous gate pass (cash-only settlement)">
+                              +{formatQty(roundQ(row.carriedInQty + row.carriedInFreeQty))} carried
+                            </span>
                           )}
                         </td>
                         <td className="py-3 px-3 text-center font-mono text-xs">
@@ -441,6 +494,7 @@ export const LorrySettlement: React.FC<LorrySettlementProps> = ({ isActive }) =>
                         <td className="py-3 px-3 text-center font-mono font-bold text-slate-800">
                           {formatQty(row.expectedRemaining)} {row.unit}
                         </td>
+                        {!cashOnly && (<>
                         <td className="py-3 px-3 text-center">
                           <QtyInput
                             unit={row.unit}
@@ -459,6 +513,7 @@ export const LorrySettlement: React.FC<LorrySettlementProps> = ({ isActive }) =>
                             <span className="text-emerald-600">0</span>
                           )}
                         </td>
+                        </>)}
                       </tr>
                     );
                   })}
@@ -669,10 +724,10 @@ export const LorrySettlement: React.FC<LorrySettlementProps> = ({ isActive }) =>
               <button
                 type="submit"
                 disabled={submitting}
-                className="w-full sm:w-auto px-6 py-3 bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white text-xs font-bold rounded-2xl shadow-sm flex items-center justify-center gap-2 transition-all disabled:opacity-50"
+                className={`w-full sm:w-auto px-6 py-3 ${cashOnly ? 'bg-amber-600 hover:bg-amber-700' : 'bg-emerald-600 hover:bg-emerald-700'} active:scale-[0.99] text-white text-xs font-bold rounded-2xl shadow-sm flex items-center justify-center gap-2 transition-all disabled:opacity-50`}
               >
                 <CheckCircle2 className="w-4 h-4" />
-                <span>{submitting ? 'Finalizing...' : 'Complete Settlement & Return Stock'}</span>
+                <span>{submitting ? 'Finalizing...' : cashOnly ? 'Settle Cash Only (Keep Stock on Lorry)' : 'Complete Settlement & Return Stock'}</span>
               </button>
             </div>
           </div>

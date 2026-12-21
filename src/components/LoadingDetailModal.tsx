@@ -22,6 +22,8 @@ const statusLabel = (s: string) => (s === 'SETTLED' ? 'Settled' : s === 'IN_TRAN
 // Which optional item columns this loading needs
 const itemColumnFlags = (d: LoadingDetailReport) => ({
   transfers: d.items.some((i) => i.transferInQty > 0 || i.transferOutQty > 0),
+  carriedIn: d.items.some((i) => (i.carriedInQty || 0) > 0),
+  carriedOut: d.items.some((i) => (i.carriedOutQty || 0) > 0),
   onLorry: d.status !== 'SETTLED',
   discrepancy: d.items.some((i) => i.discrepancyQty !== 0)
 });
@@ -63,10 +65,12 @@ export const LoadingDetailModal: React.FC<LoadingDetailModalProps> = ({ loadingI
       { label: 'Product' },
       { label: 'Loaded', align: 'right' },
       { label: 'Free Loaded', align: 'right' },
+      ...(f.carriedIn ? [{ label: 'Carried In', align: 'right' as const }] : []),
       ...(f.transfers ? [{ label: 'Transfer In/Out', align: 'right' as const }] : []),
       { label: 'Sold', align: 'right' },
       { label: 'Free Issued', align: 'right' },
       { label: 'Returned', align: 'right' },
+      ...(f.carriedOut ? [{ label: 'Stayed on Lorry', align: 'right' as const }] : []),
       ...(f.onLorry ? [{ label: 'On Lorry', align: 'right' as const }] : []),
       ...(f.discrepancy ? [{ label: 'Short/Excess', align: 'right' as const }] : [])
     ];
@@ -82,10 +86,12 @@ export const LoadingDetailModal: React.FC<LoadingDetailModalProps> = ({ loadingI
           `${i.productName}${i.sku ? ` (${i.sku})` : ''}`,
           `${i.loadedQty} ${i.unit}`.trim(),
           i.loadedFreeQty || '-',
+          ...(f.carriedIn ? [i.carriedInQty || '-'] : []),
           ...(f.transfers ? [`+${i.transferInQty} / -${i.transferOutQty}`] : []),
           i.soldQty,
           i.freeQty || '-',
           i.returnedQty || '-',
+          ...(f.carriedOut ? [i.carriedOutQty || '-'] : []),
           ...(f.onLorry ? [i.onLorry] : []),
           ...(f.discrepancy ? [i.discrepancyQty || '-'] : [])
         ]),
@@ -94,10 +100,12 @@ export const LoadingDetailModal: React.FC<LoadingDetailModalProps> = ({ loadingI
           'Total',
           sum('loadedQty'),
           sum('loadedFreeQty'),
+          ...(f.carriedIn ? [sum('carriedInQty')] : []),
           ...(f.transfers ? [`+${sum('transferInQty')} / -${sum('transferOutQty')}`] : []),
           sum('soldQty'),
           sum('freeQty'),
           sum('returnedQty'),
+          ...(f.carriedOut ? [sum('carriedOutQty')] : []),
           ...(f.onLorry ? [sum('onLorry')] : []),
           ...(f.discrepancy ? [sum('discrepancyQty')] : [])
         ],
@@ -311,10 +319,12 @@ export const LoadingDetailModal: React.FC<LoadingDetailModalProps> = ({ loadingI
                         <th className={`${th} text-left`}>Product</th>
                         <th className={`${th} text-right`}>Loaded</th>
                         <th className={`${th} text-right`}>Free Loaded</th>
+                        {f.carriedIn && <th className={`${th} text-right`}>Carried In</th>}
                         {f.transfers && <th className={`${th} text-right`}>Transfer In / Out</th>}
                         <th className={`${th} text-right`}>Sold</th>
                         <th className={`${th} text-right`}>Free Issued</th>
                         <th className={`${th} text-right`}>Returned</th>
+                        {f.carriedOut && <th className={`${th} text-right`}>Stayed on Lorry</th>}
                         {f.onLorry && <th className={`${th} text-right`}>On Lorry</th>}
                         {f.discrepancy && <th className={`${th} text-right`}>Short / Excess</th>}
                       </tr>
@@ -322,7 +332,7 @@ export const LoadingDetailModal: React.FC<LoadingDetailModalProps> = ({ loadingI
                     <tbody>
                       {d.items.length === 0 ? (
                         <tr>
-                          <td colSpan={9} className="py-4 text-center text-slate-400">No items on this loading.</td>
+                          <td colSpan={11} className="py-4 text-center text-slate-400">No items on this loading.</td>
                         </tr>
                       ) : (
                         d.items.map((i, idx) => (
@@ -333,12 +343,14 @@ export const LoadingDetailModal: React.FC<LoadingDetailModalProps> = ({ loadingI
                             </td>
                             <td className={`${td} text-right font-mono`}>{i.loadedQty} <span className="text-slate-400">{i.unit}</span></td>
                             <td className={`${td} text-right font-mono text-slate-500`}>{i.loadedFreeQty || '-'}</td>
+                            {f.carriedIn && <td className={`${td} text-right font-mono text-amber-700`}>{i.carriedInQty || '-'}</td>}
                             {f.transfers && (
                               <td className={`${td} text-right font-mono text-slate-500`}>+{i.transferInQty} / -{i.transferOutQty}</td>
                             )}
                             <td className={`${td} text-right font-mono font-bold text-emerald-700`}>{i.soldQty}</td>
                             <td className={`${td} text-right font-mono text-blue-700`}>{i.freeQty || '-'}</td>
                             <td className={`${td} text-right font-mono text-slate-600`}>{i.returnedQty || '-'}</td>
+                            {f.carriedOut && <td className={`${td} text-right font-mono text-amber-700`}>{i.carriedOutQty || '-'}</td>}
                             {f.onLorry && <td className={`${td} text-right font-mono font-bold text-slate-900`}>{i.onLorry}</td>}
                             {f.discrepancy && (
                               <td className={`${td} text-right font-mono font-bold ${i.discrepancyQty ? 'text-rose-600' : 'text-slate-400'}`}>

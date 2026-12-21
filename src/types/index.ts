@@ -43,6 +43,10 @@ export interface LorryLoadingItem {
   transferredOutFreeQty?: number;
   transferredInQty?: number;
   transferredInFreeQty?: number;
+  carriedInQty?: number; // already on the lorry when this gate pass opened (cash-only settlement before)
+  carriedInFreeQty?: number;
+  carriedOutQty?: number; // left on the lorry at a cash-only settlement
+  carriedOutFreeQty?: number;
   soldQty: number;
   freeQty: number;
   returnedQty: number;
@@ -1045,6 +1049,8 @@ export interface LoadingDetailReport {
     loadedFreeQty: number;
     transferInQty: number;
     transferOutQty: number;
+    carriedInQty?: number;
+    carriedOutQty?: number;
     soldQty: number;
     freeQty: number;
     returnedQty: number;

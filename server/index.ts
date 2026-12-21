@@ -4,6 +4,7 @@ import cors from 'cors';
 import * as path from 'path';
 import * as fs from 'fs';
 import { prisma } from './prisma';
+import { registerAssistantRoutes } from './assistant';
 
 // The business runs on Sri Lanka time. Hosted servers (Railway) run on UTC, which put "today",
 // "this month" and day-by-day report rows 5h30m out. Pin the clock unless TZ is set explicitly.
@@ -91,7 +92,7 @@ const assertQtyAllowed = (product: { name: string; unit?: string | null }, ...qt
 const DECIMAL_QTY_COLUMNS: Array<[string, string[]]> = [
   ['LorryStock', ['quantity', 'freeQuantity']],
   ['LorryLoading', ['totalLoadedItems', 'totalSoldItems', 'totalFreeItems', 'totalReturnedItems']],
-  ['LorryLoadingItem', ['loadedQty', 'loadedFreeQty', 'transferredOutQty', 'transferredOutFreeQty', 'transferredInQty', 'transferredInFreeQty', 'soldQty', 'freeQty', 'returnedQty', 'returnedFreeQty', 'discrepancyQty']],
+  ['LorryLoadingItem', ['loadedQty', 'loadedFreeQty', 'transferredOutQty', 'transferredOutFreeQty', 'transferredInQty', 'transferredInFreeQty', 'carriedInQty', 'carriedInFreeQty', 'carriedOutQty', 'carriedOutFreeQty', 'soldQty', 'freeQty', 'returnedQty', 'returnedFreeQty', 'discrepancyQty']],
   ['OrderItem', ['quantity', 'freeQuantity']],
   ['OrderReturn', ['quantity']],
   ['LorryTransferItem', ['quantity', 'freeQuantity']]
@@ -120,7 +121,11 @@ async function ensureSchemaUpgrades() {
     ['Product', 'isFilling', 'BOOLEAN NOT NULL DEFAULT false', 'BOOLEAN NOT NULL DEFAULT false'],
     ['Order', 'repId', 'TEXT', 'TEXT'],
     ['OrderReturn', 'attributedRepId', 'TEXT', 'TEXT'],
-    ['Order', 'clientRef', 'TEXT', 'TEXT']
+    ['Order', 'clientRef', 'TEXT', 'TEXT'],
+    ['LorryLoadingItem', 'carriedInQty', 'REAL NOT NULL DEFAULT 0', 'DOUBLE PRECISION NOT NULL DEFAULT 0'],
+    ['LorryLoadingItem', 'carriedInFreeQty', 'REAL NOT NULL DEFAULT 0', 'DOUBLE PRECISION NOT NULL DEFAULT 0'],
+    ['LorryLoadingItem', 'carriedOutQty', 'REAL NOT NULL DEFAULT 0', 'DOUBLE PRECISION NOT NULL DEFAULT 0'],
+    ['LorryLoadingItem', 'carriedOutFreeQty', 'REAL NOT NULL DEFAULT 0', 'DOUBLE PRECISION NOT NULL DEFAULT 0']
   ];
   const indexes: Array<[string, string, string]> = [
     ['Order_repId_idx', 'Order', 'repId'],
@@ -2671,16 +2676,9 @@ app.post('/api/lorries/:id/load', async (req: Request, res: Response) => {
       if (openLoading) {
         sheet = openLoading;
       } else {
-        // Next free gate pass number for today (e.g. LOAD-20261030-003)
-        const prefix = `LOAD-${localYmd(new Date()).replace(/-/g, '')}-`;
-        const todays = await tx.lorryLoading.findMany({ where: { loadingNumber: { startsWith: prefix } }, select: { loadingNumber: true } });
-        const maxSeq = todays.reduce((m, l) => {
-          const n = parseInt(l.loadingNumber.slice(prefix.length), 10);
-          return Number.isFinite(n) ? Math.max(m, n) : m;
-        }, 0);
         sheet = await tx.lorryLoading.create({
           data: {
-            loadingNumber: `${prefix}${String(maxSeq + 1).padStart(3, '0')}`,
+            loadingNumber: await nextGatePassNumber(tx),
             lorryId,
             routeId: lorry.routeId,
             status: 'LOADED',
@@ -3653,9 +3651,91 @@ app.post('/api/lorries/:id/bills', async (req: Request, res: Response) => {
 // ========================================================
 // Reconcile loaded vs sold vs returned.
 // Any returned unsold stock is credited back to Main Warehouse stock.
+// Next free gate pass number for today (e.g. LOAD-20261030-003)
+async function nextGatePassNumber(db: any) {
+  const prefix = `LOAD-${localYmd(new Date()).replace(/-/g, '')}-`;
+  const todays: Array<{ loadingNumber: string }> = await db.lorryLoading.findMany({ where: { loadingNumber: { startsWith: prefix } }, select: { loadingNumber: true } });
+  const maxSeq = todays.reduce((m, l) => {
+    const n = parseInt(l.loadingNumber.slice(prefix.length), 10);
+    return Number.isFinite(n) ? Math.max(m, n) : m;
+  }, 0);
+  return `${prefix}${String(maxSeq + 1).padStart(3, '0')}`;
+}
+
+// Units a gate pass line had to account for: loaded + received (transfers, carried in) - sent away
+const lineNetLoaded = (i: any) =>
+  (i.loadedQty || 0) + (i.loadedFreeQty || 0) + (i.transferredInQty || 0) + (i.transferredInFreeQty || 0) +
+  (i.carriedInQty || 0) + (i.carriedInFreeQty || 0) - (i.transferredOutQty || 0) - (i.transferredOutFreeQty || 0);
+
+// Cash-only settlement: the trip's cash is handed over and its gate pass closes, but the stock stays on the
+// lorry. What is on the lorry is written on the closed pass as "carried out" and opens the next gate pass as
+// "carried in" (no warehouse movement), so the next full settlement counts it.
+async function settleCashOnly(tx: any, lorry: { id: string; vehicleNumber: string; routeId: string | null }, loadingId: string, cashHandover: any, notes: any) {
+  await syncLoadingTotals(tx, loadingId);
+  const loading = await tx.lorryLoading.findUniqueOrThrow({ where: { id: loadingId }, include: { items: true } });
+  if (loading.lorryId !== lorry.id) throw new Error('This gate pass belongs to another lorry.');
+  if (loading.status === 'SETTLED') throw new Error(`Gate pass ${loading.loadingNumber} is already settled.`);
+
+  const stock: Array<{ productId: string; quantity: number; freeQuantity: number }> = await tx.lorryStock.findMany({
+    where: { lorryId: lorry.id, OR: [{ quantity: { gt: QTY_EPS } }, { freeQuantity: { gt: QTY_EPS } }] }
+  });
+  const onLorry = new Map(stock.map(st => [st.productId, { reg: roundQty(Math.max(0, st.quantity || 0)), free: roundQty(Math.max(0, st.freeQuantity || 0)) }]));
+
+  for (const it of loading.items) {
+    const c = onLorry.get(it.productId) || { reg: 0, free: 0 };
+    const discrepancy = roundQty(lineNetLoaded(it) - ((it.soldQty || 0) + (it.freeQty || 0) + c.reg + c.free));
+    await tx.lorryLoadingItem.update({
+      where: { id: it.id },
+      data: { carriedOutQty: c.reg, carriedOutFreeQty: c.free, returnedQty: 0, returnedFreeQty: 0, discrepancyQty: discrepancy }
+    });
+  }
+
+  let carried = 0;
+  for (const c of onLorry.values()) carried += c.reg + c.free;
+  carried = roundQty(carried);
+
+  let next: { id: string; loadingNumber: string } | null = null;
+  if (carried > 0) {
+    const number = await nextGatePassNumber(tx);
+    next = await tx.lorryLoading.create({
+      data: {
+        loadingNumber: number,
+        lorryId: lorry.id,
+        routeId: lorry.routeId,
+        status: 'LOADED',
+        date: new Date(),
+        totalLoadedItems: 0,
+        notes: `Carried over from ${loading.loadingNumber}: ${carried} units still on the lorry (cash-only settlement)`
+      },
+      select: { id: true, loadingNumber: true }
+    });
+    for (const [productId, c] of onLorry) {
+      await tx.lorryLoadingItem.create({
+        data: { loadingId: next!.id, productId, loadedQty: 0, loadedFreeQty: 0, carriedInQty: c.reg, carriedInFreeQty: c.free,
+          soldQty: 0, freeQty: 0, returnedQty: 0, returnedFreeQty: 0, discrepancyQty: 0 }
+      });
+    }
+  }
+
+  await roundQtyNoise(tx);
+  const note = `[Cash-only settlement: ${carried} units stayed on the lorry${next ? `, carried to ${next.loadingNumber}` : ''}]`;
+  const settled = await tx.lorryLoading.update({
+    where: { id: loadingId },
+    data: {
+      status: 'SETTLED',
+      settledAt: new Date(),
+      totalReturnedItems: 0,
+      cashCollected: cashHandover !== undefined ? parseFloat(cashHandover) || 0 : loading.cashCollected,
+      notes: [notes?.trim() || loading.notes, note].filter(Boolean).join('\n')
+    },
+    include: { lorry: { include: { route: true } }, items: { include: { product: true } } }
+  });
+  return { ...settled, cashOnly: true, carriedUnits: carried, nextLoadingNumber: next?.loadingNumber || null };
+}
+
 app.post('/api/lorries/:id/settle', async (req: Request, res: Response) => {
   const { id: lorryId } = req.params;
-  const { loadingId, returns, cashHandover, notes } = req.body;
+  const { loadingId, returns, cashHandover, notes, cashOnly } = req.body;
   // returns: [{ productId: string, returnedQty: number }]
 
   try {
@@ -3664,6 +3744,8 @@ app.post('/api/lorries/:id/settle', async (req: Request, res: Response) => {
         where: { id: lorryId },
         include: { route: true }
       });
+
+      if (cashOnly) return settleCashOnly(tx, lorry, loadingId, cashHandover, notes);
 
       // Bring sold units / cash / sales up to date from the real bills before reconciling
       await syncLoadingTotals(tx, loadingId);
@@ -3725,7 +3807,7 @@ app.post('/api/lorries/:id/settle', async (req: Request, res: Response) => {
         const itemLine = loading.items.find(i => i.productId === ret.productId);
         if (itemLine) {
           const totalDispatched = itemLine.soldQty + (itemLine.freeQty || 0);
-          const totalNetLoaded = (itemLine.loadedQty + (itemLine.loadedFreeQty || 0) + (itemLine.transferredInQty || 0) + (itemLine.transferredInFreeQty || 0)) - ((itemLine.transferredOutQty || 0) + (itemLine.transferredOutFreeQty || 0));
+          const totalNetLoaded = lineNetLoaded(itemLine);
           const discrepancy = roundQty(totalNetLoaded - (totalDispatched + returnQty + returnFreeQty));
           await tx.lorryLoadingItem.update({
             where: { id: itemLine.id },
@@ -6079,6 +6161,7 @@ async function mergeOpenLoadings() {
         const [keep, ...others] = opens;
         const keepLines = new Map(keep.items.map(i => [i.productId, i.id]));
         const qtyFields = ['loadedQty', 'loadedFreeQty', 'transferredOutQty', 'transferredOutFreeQty', 'transferredInQty', 'transferredInFreeQty',
+          'carriedInQty', 'carriedInFreeQty', 'carriedOutQty', 'carriedOutFreeQty',
           'soldQty', 'freeQty', 'returnedQty', 'returnedFreeQty', 'discrepancyQty'] as const;
         let loaded = keep.totalLoadedItems || 0;
         const merged: string[] = [];
@@ -6349,7 +6432,9 @@ app.get('/api/reports/loadings/:id', async (req: Request, res: Response) => {
         const soldQty = roundQty(p.sold), freeQty = roundQty(p.free);
         const loaded = it.loadedQty + (it.transferredInQty || 0) - (it.transferredOutQty || 0);
         const loadedFree = (it.loadedFreeQty || 0) + (it.transferredInFreeQty || 0) - (it.transferredOutFreeQty || 0);
-        const onLorry = loaded + loadedFree - soldQty - freeQty - (it.returnedQty || 0) - (it.returnedFreeQty || 0);
+        const carriedIn = (it.carriedInQty || 0) + (it.carriedInFreeQty || 0);
+        const carriedOut = (it.carriedOutQty || 0) + (it.carriedOutFreeQty || 0);
+        const onLorry = loaded + loadedFree + carriedIn - soldQty - freeQty - (it.returnedQty || 0) - (it.returnedFreeQty || 0);
         return {
           productName: it.product?.name || 'Item',
           sku: it.product?.sku || '',
@@ -6359,11 +6444,13 @@ app.get('/api/reports/loadings/:id', async (req: Request, res: Response) => {
           loadedFreeQty: it.loadedFreeQty || 0,
           transferInQty: (it.transferredInQty || 0) + (it.transferredInFreeQty || 0),
           transferOutQty: (it.transferredOutQty || 0) + (it.transferredOutFreeQty || 0),
+          carriedInQty: roundQty(carriedIn),
+          carriedOutQty: roundQty(carriedOut),
           soldQty,
           freeQty,
           returnedQty: (it.returnedQty || 0) + (it.returnedFreeQty || 0),
-          discrepancyQty: loading.status === 'SETTLED' ? roundQty(onLorry) : (it.discrepancyQty || 0),
-          onLorry: loading.status === 'SETTLED' ? 0 : Math.max(0, onLorry),
+          discrepancyQty: loading.status === 'SETTLED' ? roundQty(onLorry - carriedOut) : (it.discrepancyQty || 0),
+          onLorry: loading.status === 'SETTLED' ? roundQty(carriedOut) : Math.max(0, onLorry),
           loadedValue: loaded * (it.product?.unitPrice || 0)
         };
       })
@@ -9916,6 +10003,9 @@ app.get('/api/rep-locations', async (_req: Request, res: Response) => {
     res.status(500).json({ error: error.message });
   }
 });
+
+// In-app AI assistant (admins only; needs ANTHROPIC_API_KEY on the server)
+registerAssistantRoutes(app, { prisma, localYmd, splitBillAtBilling, computeLoadingTotals, isBillTimeCheque, textMatch });
 
 // ========================================================
 // SERVE PRODUCTION FRONTEND (RAILWAY / WEB HOSTING)
