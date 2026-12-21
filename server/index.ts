@@ -10004,7 +10004,7 @@ app.get('/api/rep-locations', async (_req: Request, res: Response) => {
   }
 });
 
-// In-app AI assistant (admins only; needs ANTHROPIC_API_KEY on the server)
+// In-app assistant (admins only), built in: no AI service or API key
 registerAssistantRoutes(app, { prisma, localYmd, splitBillAtBilling, computeLoadingTotals, isBillTimeCheque, textMatch });
 
 // ========================================================

@@ -14,7 +14,7 @@ const SUGGESTIONS = [
 const storageKey = (userId: string) => 'sb_assistant_chat_' + userId;
 
 const errorText = (e: any) => {
-  if (e?.code === 'ECONNABORTED') return 'That took too long. Try a narrower question (one day, one lorry).';
+  if (e?.code === 'ECONNABORTED') return 'That took too long. Try again.';
   if (!e?.response) return 'Cannot reach the server. Check the internet connection.';
   return e.response.data?.error || 'The assistant could not answer. Try again.';
 };
@@ -55,8 +55,8 @@ export const AssistantChat: React.FC<{ userId: string }> = ({ userId }) => {
     setError('');
     setBusy(true);
     try {
-      const reply = await AssistantService.chat(userId, next);
-      setMessages([...next, { role: 'assistant', content: reply }]);
+      const out = await AssistantService.chat(userId, next);
+      setMessages([...next, { role: 'assistant', content: out.reply, suggestions: out.suggestions }]);
     } catch (e) {
       setError(errorText(e));
       // Drop the unanswered question so it can be asked again
@@ -87,7 +87,7 @@ export const AssistantChat: React.FC<{ userId: string }> = ({ userId }) => {
           <Bot className="h-5 w-5" />
           <div>
             <div className="text-sm font-bold leading-tight">App Assistant</div>
-            <div className="text-[11px] text-blue-100 leading-tight">Questions about this app and its data</div>
+            <div className="text-[11px] text-blue-100 leading-tight">Built-in help and live figures</div>
           </div>
         </div>
         <div className="flex items-center gap-1">
@@ -111,7 +111,7 @@ export const AssistantChat: React.FC<{ userId: string }> = ({ userId }) => {
         {messages.length === 0 && (
           <div className="space-y-3">
             <p className="text-sm text-slate-600">
-              Ask about sales, customers' balances, lorries, stock, bills, expenses, or how to do something in the app.
+              Ask about sales, products, customer balances, lorries, stock, bills, expenses, cheques, or how to do something in the app. Add a period like "today", "last month" or "1/12 to 15/12", or a name (lorry, rep, route, customer, product).
             </p>
             <div className="flex flex-wrap gap-2">
               {SUGGESTIONS.map((s) => (
@@ -127,7 +127,8 @@ export const AssistantChat: React.FC<{ userId: string }> = ({ userId }) => {
           </div>
         )}
         {messages.map((m, i) => (
-          <div key={i} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
+          <div key={i}>
+          <div className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
             <div
               className={`max-w-[85%] whitespace-pre-wrap break-words rounded-2xl px-3 py-2 text-sm ${
                 m.role === 'user' ? 'bg-blue-600 text-white' : 'border border-slate-200 bg-white text-slate-800'
@@ -135,6 +136,20 @@ export const AssistantChat: React.FC<{ userId: string }> = ({ userId }) => {
             >
               {m.content}
             </div>
+          </div>
+          {m.role === 'assistant' && i === messages.length - 1 && !busy && m.suggestions && m.suggestions.length > 0 && (
+            <div className="mt-2 flex flex-wrap gap-2">
+              {m.suggestions.map((s) => (
+                <button
+                  key={s}
+                  onClick={() => ask(s)}
+                  className="rounded-full border border-blue-200 bg-white px-3 py-1.5 text-xs font-medium text-blue-700 hover:bg-blue-50"
+                >
+                  {s}
+                </button>
+              ))}
+            </div>
+          )}
           </div>
         ))}
         {busy && (
@@ -157,8 +172,8 @@ export const AssistantChat: React.FC<{ userId: string }> = ({ userId }) => {
             if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); ask(input); }
           }}
           rows={1}
-          maxLength={2000}
-          placeholder="Ask a question..."
+          maxLength={1000}
+          placeholder="e.g. sales today, top products last month"
           className="max-h-28 flex-1 resize-none rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
         />
         <button

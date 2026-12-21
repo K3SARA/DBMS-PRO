@@ -584,11 +584,15 @@ export const HrService = {
 };
 
 
-// In-app AI assistant (admins only). Answers can take a while when several lookups are needed.
-export type AssistantMessage = { role: 'user' | 'assistant'; content: string };
+// In-app assistant (admins only), built into the server: no AI service.
+export type AssistantMessage = { role: 'user' | 'assistant'; content: string; suggestions?: string[] };
 export const AssistantService = {
   chat: (userId: string, messages: AssistantMessage[]) =>
     api
-      .post<{ reply: string }>('/assistant/chat', { userId, messages }, { timeout: 120000 })
-      .then(r => r.data.reply)
+      .post<{ reply: string; suggestions?: string[] }>(
+        '/assistant/chat',
+        { userId, messages: messages.map(({ role, content }) => ({ role, content })) },
+        { timeout: 30000 }
+      )
+      .then(r => r.data)
 };
