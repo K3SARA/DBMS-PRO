@@ -34,6 +34,7 @@ import {
   FreeIssuesReport,
   RouteCustomerOutstandingReport,
   LoadingDetailReport,
+  SettlementSummary,
   PaymentsReceivedReport
 } from '../types';
 
@@ -337,6 +338,8 @@ export const ReportService = {
     api.get<PaymentsReceivedReport>('/reports/payments-received', { params: { from, to } }).then(r => r.data),
   getLoadingDetail: (id: string) =>
     api.get<LoadingDetailReport>(`/reports/loadings/${id}`).then(r => r.data),
+  getSettlements: (from?: string, to?: string) =>
+    api.get<{ settlements: SettlementSummary[] }>('/reports/settlements', { params: { from, to } }).then(r => r.data.settlements),
   getRouteCustomerOutstanding: () =>
     api.get<RouteCustomerOutstandingReport>('/reports/route-customer-outstanding').then(r => r.data),
   getRouteSales: (from?: string, to?: string) =>

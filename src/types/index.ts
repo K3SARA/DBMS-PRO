@@ -1020,8 +1020,45 @@ export interface PaymentsReceivedReport {
   entries: PaymentReceivedEntry[];
 }
 
+export interface SettlementSummary {
+  id: string;
+  loadingNumber: string;
+  loadedAt: string;
+  settledAt: string;
+  type: 'FULL' | 'CASH_ONLY';
+  carriedTo: string | null;
+  lorry: { id: string; vehicleNumber: string; driverName: string; routeName: string };
+  reps: string[];
+  money: {
+    bills: number;
+    sales: number;
+    cashOnBills: number;
+    chequeOnBills: number;
+    credit: number;
+    cashDues: number;
+    expenses: number;
+    expectedCash: number;
+    handedOver: number;
+    difference: number;
+  };
+  stock: {
+    loaded: number;
+    carriedIn: number;
+    transferIn: number;
+    transferOut: number;
+    sold: number;
+    free: number;
+    returned: number;
+    stayedOnLorry: number;
+    short: number;
+    extra: number;
+  };
+  notes: string;
+}
+
 export interface LoadingDetailReport {
   id: string;
+  settlement?: SettlementSummary | null;
   loadingNumber: string;
   date: string;
   settledAt: string | null;

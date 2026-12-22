@@ -19,8 +19,10 @@ import {
   ChevronRight,
   Loader2,
   Eye,
-  Wallet
+  Wallet,
+  ClipboardCheck
 } from 'lucide-react';
+import { SettlementLog } from '../components/SettlementLog';
 import { ReportService, CustomerService, SettingsService, OrderService } from '../services/api';
 import { printReceiptElement } from '../utils/printHelper';
 import { printReport, PrintReport, fmtDate, fmtPct } from '../utils/reportPrint';
@@ -46,7 +48,7 @@ interface ReportsProps {
 
 export const Reports: React.FC<ReportsProps> = ({ isActive, onViewInvoice, onEditBill }) => {
   const { formatMoney } = useCurrency();
-  const [activeTab, setActiveTab] = useState<'PNL' | 'LORRIES' | 'RETURNS' | 'ROUTES' | 'SALES' | 'FREE_ISSUES' | 'STOCK' | 'BALANCES' | 'PAYMENTS' | 'REPS'>('LORRIES');
+  const [activeTab, setActiveTab] = useState<'PNL' | 'LORRIES' | 'SETTLEMENTS' | 'RETURNS' | 'ROUTES' | 'SALES' | 'FREE_ISSUES' | 'STOCK' | 'BALANCES' | 'PAYMENTS' | 'REPS'>('LORRIES');
   const [paymentsData, setPaymentsData] = useState<PaymentsReceivedReport | null>(null);
   const paymentsPanelRef = useRef<PaymentsReceivedPanelHandle>(null);
   const [loading, setLoading] = useState(false);
@@ -622,7 +624,7 @@ export const Reports: React.FC<ReportsProps> = ({ isActive, onViewInvoice, onEdi
         </div>
 
         {/* P&L and Free Issues tabs have their own Export / Print buttons */}
-        <div className={`flex items-center gap-2 sm:gap-3 ${activeTab === 'PNL' || activeTab === 'FREE_ISSUES' ? 'hidden' : ''}`}>
+        <div className={`flex items-center gap-2 sm:gap-3 ${activeTab === 'PNL' || activeTab === 'FREE_ISSUES' || activeTab === 'SETTLEMENTS' ? 'hidden' : ''}`}>
           <button
             onClick={exportCSV}
             className="flex-1 sm:flex-initial px-3.5 sm:px-4 py-2 sm:py-2.5 bg-white border border-slate-200/80 hover:bg-slate-50 text-slate-700 font-semibold rounded-2xl shadow-2xs transition text-xs flex items-center justify-center gap-2"
@@ -655,6 +657,13 @@ export const Reports: React.FC<ReportsProps> = ({ isActive, onViewInvoice, onEdi
               }`}
           >
             <Truck className="w-3.5 h-3.5 text-blue-600" /> Lorry Audit
+          </button>
+          <button
+            onClick={() => setActiveTab('SETTLEMENTS')}
+            className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition whitespace-nowrap ${activeTab === 'SETTLEMENTS' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+              }`}
+          >
+            <ClipboardCheck className="w-3.5 h-3.5 text-emerald-600" /> Settlements
           </button>
           <button
             onClick={() => setActiveTab('RETURNS')}
@@ -728,6 +737,8 @@ export const Reports: React.FC<ReportsProps> = ({ isActive, onViewInvoice, onEdi
         <ProfitAndLoss />
       ) : activeTab === 'FREE_ISSUES' ? (
         <FreeIssues embedded={true} />
+      ) : activeTab === 'SETTLEMENTS' ? (
+        <SettlementLog from={dateRange.from} to={dateRange.to} periodLabel={getPresetLabel()} />
       ) : (
         <div className="bg-white border border-slate-200/70 rounded-2xl sm:rounded-3xl shadow-2xs p-4 sm:p-8 space-y-4 sm:space-y-6">
         {/* Printable Report Header */}
@@ -926,7 +937,7 @@ export const Reports: React.FC<ReportsProps> = ({ isActive, onViewInvoice, onEdi
                               {formatMoney(l.totalCreditSale)}
                             </span>
                             <span className="text-[9px] text-amber-600 block mt-0.5 font-medium">
-                              {Math.round(100 - l.cashRatio)}% Credit
+                              {l.totalCreditSale > 0 ? Math.round(100 - l.cashRatio) : 0}% Credit
                             </span>
                           </div>
                         </div>
@@ -1669,7 +1680,7 @@ export const Reports: React.FC<ReportsProps> = ({ isActive, onViewInvoice, onEdi
                               {formatMoney(r.periodCredit)}
                             </span>
                             <span className="text-[9px] text-amber-600 block mt-0.5 font-medium">
-                              {Math.round(100 - r.cashRatio)}% Credit
+                              {r.periodCredit > 0 ? Math.round(100 - r.cashRatio) : 0}% Credit
                             </span>
                           </div>
                         </div>

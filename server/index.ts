@@ -6101,8 +6101,12 @@ async function computeLoadingTotals(db: any, loadingId: string) {
   }
   const cashDues = (cashPays as any[]).reduce((a, p) => a + (p.amount || 0), 0);
   return {
+    bills: (orders as any[]).length,
     totalSalesAmount: roundMoney(sales),
     creditGiven: roundMoney(credit),
+    cashOnBills: roundMoney(cashOnBills),
+    chequeOnBills: roundMoney(Math.max(0, sales - credit - cashOnBills)),
+    cashDues: roundMoney(cashDues),
     cashCollected: roundMoney(cashOnBills + cashDues),
     totalSoldItems: roundQty(sold),
     totalFreeItems: roundQty(free),
@@ -6373,6 +6377,107 @@ app.get('/api/reports/lorry-performance', async (req: Request, res: Response) =>
   }
 });
 
+// ========================================================
+// SETTLEMENT LOG: each settled gate pass, by the day it was settled
+// ========================================================
+// What a settlement came to: the trip's money (what the driver should have handed over vs what he did)
+// and its stock (taken out, sold, came back, stayed on the lorry, missing). Figures come from the
+// trip's real bills, so a bill edited after the settlement shows here too.
+async function settlementSummary(loadingId: string) {
+  const ld = await prisma.lorryLoading.findUnique({
+    where: { id: loadingId },
+    include: { lorry: { include: { route: true } }, items: true, expenses: { select: { amount: true } } }
+  });
+  if (!ld || ld.status !== 'SETTLED') return null;
+  const live = await computeLoadingTotals(prisma, ld.id);
+  const next = await prisma.lorryLoading.findFirst({
+    where: { lorryId: ld.lorryId, date: { gt: ld.date } }, orderBy: { date: 'asc' }, select: { date: true }
+  });
+  const window = next ? { gte: ld.date, lt: next.date } : { gte: ld.date };
+  const repRows = await prisma.order.findMany({
+    where: { lorryId: ld.lorryId, status: { not: 'CANCELLED' }, createdAt: window, repId: { not: null } },
+    select: { repId: true }, distinct: ['repId']
+  });
+  const reps = repRows.length
+    ? (await prisma.user.findMany({ where: { id: { in: repRows.map(r => r.repId as string) } }, select: { fullName: true } })).map(u => u.fullName)
+    : [];
+
+  let loaded = 0, carriedIn = 0, transferIn = 0, transferOut = 0, returned = 0, stayed = 0, short = 0, extra = 0;
+  for (const it of ld.items) {
+    const p = live?.perProduct.get(it.productId) || { sold: 0, free: 0 };
+    const back = (it.returnedQty || 0) + (it.returnedFreeQty || 0);
+    const stay = (it.carriedOutQty || 0) + (it.carriedOutFreeQty || 0);
+    loaded += (it.loadedQty || 0) + (it.loadedFreeQty || 0);
+    carriedIn += (it.carriedInQty || 0) + (it.carriedInFreeQty || 0);
+    transferIn += (it.transferredInQty || 0) + (it.transferredInFreeQty || 0);
+    transferOut += (it.transferredOutQty || 0) + (it.transferredOutFreeQty || 0);
+    returned += back;
+    stayed += stay;
+    const diff = roundQty(lineNetLoaded(it) - p.sold - p.free - back - stay);
+    if (diff > QTY_EPS) short += diff;
+    else if (diff < -QTY_EPS) extra -= diff;
+  }
+  const expenses = roundMoney(ld.expenses.reduce((a, e) => a + (e.amount || 0), 0));
+  const notes = ld.notes || '';
+  const cashOnly = stayed > QTY_EPS || /\[Cash-only settlement/.test(notes);
+  const expectedCash = roundMoney((live?.cashOnBills || 0) + (live?.cashDues || 0) - expenses);
+  const handedOver = roundMoney(ld.cashCollected || 0);
+  return {
+    id: ld.id,
+    loadingNumber: ld.loadingNumber,
+    loadedAt: ld.date,
+    settledAt: ld.settledAt,
+    type: cashOnly ? 'CASH_ONLY' : 'FULL',
+    carriedTo: (notes.match(/carried to (LOAD-[\w-]+)/) || [])[1] || null,
+    lorry: { id: ld.lorryId, vehicleNumber: ld.lorry?.vehicleNumber || '', driverName: ld.lorry?.driverName || '', routeName: ld.lorry?.route?.name || '' },
+    reps,
+    money: {
+      bills: live?.bills || 0,
+      sales: live?.totalSalesAmount || 0,
+      cashOnBills: live?.cashOnBills || 0,
+      chequeOnBills: live?.chequeOnBills || 0,
+      credit: live?.creditGiven || 0,
+      cashDues: live?.cashDues || 0,
+      expenses,
+      expectedCash,
+      handedOver,
+      difference: roundMoney(handedOver - expectedCash)
+    },
+    stock: {
+      loaded: roundQty(loaded),
+      carriedIn: roundQty(carriedIn),
+      transferIn: roundQty(transferIn),
+      transferOut: roundQty(transferOut),
+      sold: live?.totalSoldItems || 0,
+      free: live?.totalFreeItems || 0,
+      returned: roundQty(returned),
+      stayedOnLorry: roundQty(stayed),
+      short: roundQty(short),
+      extra: roundQty(extra)
+    },
+    // The office's own notes, without the lines the system adds
+    notes: notes.split('\n').filter(l => l.trim() && !/^\[(Top-up|Cash-only|Merged)/.test(l.trim()) && !/^Morning dispatch for route/.test(l.trim()) && !/^Carried over from/.test(l.trim())).join('\n')
+  };
+}
+
+app.get('/api/reports/settlements', async (req: Request, res: Response) => {
+  try {
+    const { from, to, lorryId } = req.query;
+    const where: any = { status: 'SETTLED' };
+    if (from || to) where.settledAt = { ...(from ? { gte: new Date(String(from)) } : {}), ...(to ? { lte: new Date(String(to)) } : {}) };
+    if (lorryId) where.lorryId = String(lorryId);
+    const ids = await prisma.lorryLoading.findMany({ where, select: { id: true }, orderBy: { settledAt: 'desc' }, take: 500 });
+    const settlements: any[] = [];
+    for (let i = 0; i < ids.length; i += 10) {
+      const chunk = await Promise.all(ids.slice(i, i + 10).map(x => settlementSummary(x.id)));
+      settlements.push(...chunk.filter(Boolean));
+    }
+    res.json({ settlements });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
 // One loading sheet in full: items, the bills / returns / collections made on that trip, expenses.
 // The trip runs from the loading's date until the same lorry's next loading (or now).
 app.get('/api/reports/loadings/:id', async (req: Request, res: Response) => {
@@ -6507,6 +6612,7 @@ app.get('/api/reports/loadings/:id', async (req: Request, res: Response) => {
         routeCode: loading.lorry?.route?.code || ''
       },
       tripEnd: next?.date || null,
+      settlement: loading.status === 'SETTLED' ? await settlementSummary(loading.id) : null,
       quantities: {
         loaded: loading.totalLoadedItems,
         sold: live ? live.totalSoldItems : loading.totalSoldItems,
