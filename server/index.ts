@@ -7885,11 +7885,9 @@ app.get('/api/reports/customer-balances', async (_req: Request, res: Response) =
 });
 
 // Profit and Loss Statement with full financial breakdown & date filtering
-app.get('/api/reports/profit-and-loss', async (req: Request, res: Response) => {
-  try {
-    const { from, to } = req.query;
-    const startDate = from ? new Date(from as string) : new Date(new Date().setHours(0, 0, 0, 0));
-    const endDate = to ? new Date(to as string) : new Date(new Date().setHours(23, 59, 59, 999));
+// Profit & Loss for a period (used by the P&L screens and the in-app assistant)
+async function computeProfitAndLoss(startDate: Date, endDate: Date) {
+  {
 
     const [orders, lorries, periodExpenses] = await Promise.all([
       prisma.order.findMany({
@@ -8181,7 +8179,7 @@ app.get('/api/reports/profit-and-loss', async (req: Request, res: Response) => {
       return d;
     }).sort((a, b) => a.date.localeCompare(b.date));
 
-    res.json({
+    return {
       period: {
         from: startDate.toISOString(),
         to: endDate.toISOString()
@@ -8214,7 +8212,16 @@ app.get('/api/reports/profit-and-loss', async (req: Request, res: Response) => {
       channelBreakdown,
       productBreakdown,
       dailyBreakdown
-    });
+    };
+  }
+}
+
+app.get('/api/reports/profit-and-loss', async (req: Request, res: Response) => {
+  try {
+    const { from, to } = req.query;
+    const startDate = from ? new Date(from as string) : new Date(new Date().setHours(0, 0, 0, 0));
+    const endDate = to ? new Date(to as string) : new Date(new Date().setHours(23, 59, 59, 999));
+    res.json(await computeProfitAndLoss(startDate, endDate));
   } catch (error: any) {
     res.status(500).json({ error: error.message });
   }
@@ -10111,7 +10118,7 @@ app.get('/api/rep-locations', async (_req: Request, res: Response) => {
 });
 
 // In-app assistant (admins only), built in: no AI service or API key
-registerAssistantRoutes(app, { prisma, localYmd, splitBillAtBilling, computeLoadingTotals, isBillTimeCheque, textMatch });
+registerAssistantRoutes(app, { prisma, localYmd, splitBillAtBilling, computeLoadingTotals, isBillTimeCheque, textMatch, computeProfitAndLoss, settlementSummary });
 
 // ========================================================
 // SERVE PRODUCTION FRONTEND (RAILWAY / WEB HOSTING)

@@ -3,9 +3,11 @@
  *
  * It understands set kinds of questions by their words: how to use the app (from the built-in help
  * guide below) and live figures (sales, item-wise sales, sales by rep/lorry/route/customer, customer
- * balances, lorries and gate passes, stock, bills, expenses, cheques). Dates ("today", "last month",
- * "1/12 to 15/12") and names of lorries, reps, routes, customers and products are picked out of the
- * question. Anything else gets a polite "I don't understand" with example questions.
+ * balances, lorries and gate passes, stock, bills, expenses, cheques, profit, period comparisons, daily and
+ * monthly trends, rep targets, settlements, returns, collections, slow and inactive customers/products).
+ * Dates ("today", "last month", "1/12 to 15/12") and names of lorries, reps, routes, customers and products
+ * are picked out of the question. Spelling mistakes, short forms and common Singlish words are understood,
+ * and several questions can be asked in one message. Anything else gets "I don't understand" with ideas.
  */
 import type { Express, Request, Response } from 'express';
 
@@ -17,6 +19,10 @@ export interface AssistantDeps {
   isBillTimeCheque: (p: any) => boolean;
   /** Case-insensitive contains (Postgres needs mode: insensitive, SQLite rejects it) */
   textMatch: (value: string) => any;
+  /** Same figures as the Profit & Loss page (to is inclusive) */
+  computeProfitAndLoss: (from: Date, to: Date) => Promise<any>;
+  /** One settled gate pass: cash expected vs handed over, stock missing */
+  settlementSummary: (loadingId: string) => Promise<any>;
 }
 
 const MAX_MESSAGE_CHARS = 1000;
@@ -24,10 +30,12 @@ const LIST_CAP = 25;
 
 export const DEFAULT_SUGGESTIONS = [
   'Sales today',
+  'Compare this month with last month',
+  'Profit this month',
   'Top 10 products this month',
   'Which customers owe the most?',
   "What's on each lorry now?",
-  'Low stock items',
+  'Settlement shortages this week',
   'How do I settle a lorry?'
 ];
 
@@ -44,6 +52,88 @@ const fmtD = (d: Date) => `${d.getDate()} ${MONTHS[d.getMonth()].slice(0, 1).toU
 /** lower case, letters/digits only, single spaces */
 export const norm = (s: string) => s.toLowerCase().replace(/['’]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
 const compact = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
+
+// Short forms and common Singlish words, turned into the English the rest of the assistant understands
+const SYNONYMS: Array<[RegExp, string]> = [
+  [/\b(me|mee|meh) (masaye|mase|maase|maasaye|masey)\b/g, 'this month'],
+  [/\b(giya|gihapu|giye) (masaye|mase|maase|maasaye|masey)\b/g, 'last month'],
+  [/\b(me|mee) (sathiye|sathiya|sumane|sathie)\b/g, 'this week'],
+  [/\b(giya|giye) (sathiye|sathiya|sumane|sathie)\b/g, 'last week'],
+  [/\b(ada|adha|aja|adda|tdy|tday|2day)\b/g, 'today'],
+  [/\b(iye|eeye|yday|ystrdy|yest|yesterdy|yestrday|yesturday)\b/g, 'yesterday'],
+  [/\b(kiyada|kiyadha|keeyada|kochchara|kochara)\b/g, 'how much'],
+  [/\b(kiyak|keeyak|kiyadenek)\b/g, 'how many'],
+  [/\b(vikunuwa|wikunuwa|vikkuwa|wikkuwa|vikka|wikka|vikunapu|wikunapu|vikunuva|wikunuva)\b/g, 'sold'],
+  [/\b(vikunum|wikunum|vikinum|wikinum)\b/g, 'sales'],
+  [/\b(salli|mudal|mudala)\b/g, 'cash'],
+  [/\b(naya|naye|nayata)\b/g, 'outstanding'],
+  [/\b(badu|baduwa|bandu)\b/g, 'stock'],
+  [/\b(ithuru|ithiri|ithuruwa)\b/g, 'left'],
+  [/\b(laabaya|labaya|laabha|labha|laabe)\b/g, 'profit'],
+  [/\b(viyadam|wiyadam|viyadama)\b/g, 'expenses'],
+  [/\b(kadawal|kade|kadey)\b/g, 'customers'],
+  [/\b(pls|plz|please|kindly|eke|ekak)\b/g, ' '],
+  [/\bamt\b/g, 'amount'], [/\bqty\b/g, 'quantity'], [/\b(mnth|mth)\b/g, 'month'], [/\bwk\b/g, 'week'],
+  [/\bstk\b/g, 'stock'], [/\bprods?\b/g, 'products'], [/\bcusts\b/g, 'customers'],
+  [/\bp ?& ?l\b/g, 'profit'], [/\bpnl\b/g, 'profit']
+];
+
+// Words the questions are made of; a misspelt word is corrected to the nearest one
+const VOCAB = new Set(('sales sale sold sell selling revenue income turnover today yesterday week month year last this daily monthly weekly ' +
+  'products product items item stock inventory warehouse customers customer outstanding balance balances owe owes debtors ' +
+  'expenses expense fuel cheques cheque lorry lorries vehicle gate pass bills bill invoice profit margin loss compare versus ' +
+  'trend target targets settlement settlements settled shortage shortages short missing returns returned damage damaged ' +
+  'collections collected payments payment inactive limit credit cash top best lowest least highest total much many which show list ' +
+  'between from route routes rep reps slow moving average quantity amount summary previous compared against growth ' +
+  'performance progress achievement quota bought ordered orders billed stopped dormant unsold remaining ' +
+  'january february march april june july august september october november december ' +
+  // common words that must never be "corrected" into another
+  'settle where there about given units price prices value count store stores shops checks owing debts money spent spend ' +
+  'trips driver drivers status worst biggest largest number numbers carried unload loaded loading during since until ' +
+  'before after every average details detail please thanks hello morning evening night could would should right wrong ' +
+  'today yesterday first second third people their these those other others things doing being going really').split(' '));
+let helpWordsAdded = false;
+
+function editDistance(a: string, b: string, max: number) {
+  if (Math.abs(a.length - b.length) > max) return max + 1;
+  let prev2: number[] = [];
+  let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    let best = i;
+    for (let j = 1; j <= b.length; j++) {
+      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) cur[j] = Math.min(cur[j], prev2[j - 2] + 1); // swapped letters
+      best = Math.min(best, cur[j]);
+    }
+    if (best > max) return max + 1;
+    prev2 = prev;
+    prev = cur;
+  }
+  return prev[b.length];
+}
+const allowedTypos = (len: number) => (len >= 8 ? 2 : len >= 5 ? 1 : 0);
+
+/** The question in plain lower-case English: short forms and Singlish replaced, misspelt question words fixed */
+export function cleanQuestion(text: string, nameWords: Set<string> = new Set()): string {
+  if (!helpWordsAdded) {
+    // the help guide's own words are known words too
+    for (const h of HELP) for (const k of [...h.keys, h.title]) for (const w of norm(k).split(' ')) if (w.length >= 4) VOCAB.add(w);
+    helpWordsAdded = true;
+  }
+  let t = ` ${text.toLowerCase().replace(/[’']/g, '')} `;
+  for (const [re, to] of SYNONYMS) t = t.replace(re, to);
+  return t.replace(/[a-z]+/g, (w) => {
+    const max = allowedTypos(w.length);
+    if (!max || VOCAB.has(w) || nameWords.has(w)) return w;
+    let best = '', bestD = max + 1;
+    for (const v of VOCAB) {
+      const dd = editDistance(w, v, max);
+      if (dd < bestD) { best = v; bestD = dd; }
+    }
+    return best || w;
+  }).replace(/\s+/g, ' ').trim();
+}
 
 // ---------------------------------------------------------------------------
 // Dates
@@ -133,10 +223,10 @@ const NOT_A_NAME = new Set(('stores store centre center super mart shop shops tr
   'unit units with from this that last what which show list much many left owe owes owing outstanding warehouse free issue issues return returns ' +
   'damage good fresh large small medium special mixed plain sweet milk').split(' '));
 
-let entityCache: { at: number; list: Keyed[] } | null = null;
+let entityCache: { at: number; list: Keyed[]; words: Set<string> } | null = null;
 
-async function loadEntities(prisma: any): Promise<Keyed[]> {
-  if (entityCache && Date.now() - entityCache.at < 60_000) return entityCache.list;
+async function loadEntities(prisma: any): Promise<{ list: Keyed[]; words: Set<string> }> {
+  if (entityCache && Date.now() - entityCache.at < 60_000) return entityCache;
   const [lorries, reps, routes, customers, products] = await Promise.all([
     prisma.lorry.findMany({ select: { id: true, vehicleNumber: true, driverName: true } }),
     prisma.user.findMany({ where: { role: 'REP' }, select: { id: true, fullName: true, username: true } }),
@@ -160,8 +250,10 @@ async function loadEntities(prisma: any): Promise<Keyed[]> {
   for (const r of routes) add({ kind: 'route', id: r.id, name: r.name }, [r.name], [r.name], [r.code]);
   for (const c of customers) add({ kind: 'customer', id: c.id, name: c.name }, [c.name], [c.name], [c.code]);
   for (const p of products) add({ kind: 'product', id: p.id, name: p.name }, [p.name], [p.name], [p.sku]);
-  entityCache = { at: Date.now(), list };
-  return list;
+  const words = new Set<string>();
+  for (const it of list) for (const w of it.words) for (const part of w.k.split(' ')) if (part.length >= 3) words.add(part);
+  entityCache = { at: Date.now(), list, words };
+  return entityCache;
 }
 
 export type Found = Partial<Record<Kind, Ent[]>>;
@@ -169,6 +261,7 @@ export type Found = Partial<Record<Kind, Ent[]>>;
 export function matchEntities(text: string, list: Keyed[]): Found {
   const qn = ` ${norm(text)} `;
   const qc = compact(text);
+  const tokens = qn.trim().split(' ').filter(t => t.length >= 5 && !VOCAB.has(t) && !NOT_A_NAME.has(t));
   const digits: string[] = text.match(/\b\d{3,5}\b/g) || [];
   const lorryWord = /\b(lorry|lorries|vehicle|van|truck)\b/i.test(text);
   const best: Partial<Record<Kind, { w: number; ents: Ent[] }>> = {};
@@ -178,6 +271,14 @@ export function matchEntities(text: string, list: Keyed[]): Found {
       if (kw > w && (qn.includes(` ${k} `) || qn.includes(` ${k}s `))) w = kw;
     }
     for (const { k, w: kw } of item.compacts) if (kw > w && qc.includes(k)) w = kw;
+    // A name word typed with a small mistake ("janahita" for Janahitha) counts, a little lower
+    if (!w && tokens.length) {
+      for (const { k, w: kw } of item.words) {
+        if (k.includes(' ') || k.length < 5) continue;
+        const max = allowedTypos(k.length);
+        if (tokens.some(t => t[0] === k[0] && editDistance(t, k, max) <= max)) w = Math.max(w, Math.min(kw, 19) - 1);
+      }
+    }
     // "lorry 1001": the number at the end of a vehicle number
     if (!w && item.ent.kind === 'lorry' && lorryWord) {
       const tail = (item.ent.name.match(/(\d+)\D*$/) || [])[1];
@@ -405,7 +506,18 @@ export type Intent =
   | { type: 'stock' }
   | { type: 'bill'; number: string }
   | { type: 'expenses' }
-  | { type: 'cheques' };
+  | { type: 'cheques' }
+  | { type: 'capabilities' }
+  | { type: 'compare' }
+  | { type: 'trend'; by: 'day' | 'month' }
+  | { type: 'profit' }
+  | { type: 'targets' }
+  | { type: 'settlements' }
+  | { type: 'returns' }
+  | { type: 'inactive' }
+  | { type: 'overLimit' }
+  | { type: 'notSelling' }
+  | { type: 'collections' };
 
 export interface Parsed { intent: Intent | null; range: Range | null; found: Found; text: string }
 
@@ -418,8 +530,9 @@ function billNumberIn(raw: string): string | null {
   return m ? m[1] : null;
 }
 
-export function detectIntent(text: string, found: Found, range: Range | null): Intent | null {
+export function detectIntent(text: string, found: Found, range: Range | null, raw: string = text): Intent | null {
   const q = ` ${norm(text)} `;
+  if (/^ (help|menu|options|commands|what can you do|what can i ask|what do you know|what are you|who are you)\b/.test(q) && q.trim().split(' ').length <= 6) return { type: 'capabilities' };
   if (/^\s*(hi|hello|hey|hai|good (morning|afternoon|evening)|ayubowan|vanakkam)\b/.test(q) && q.trim().split(' ').length <= 4) return { type: 'greeting' };
   if (/^\s*(thanks|thank you|thank u|thx|ok|okay|great|nice|good)\b/.test(q) && q.trim().split(' ').length <= 4) return { type: 'thanks' };
 
@@ -428,7 +541,7 @@ export function detectIntent(text: string, found: Found, range: Range | null): I
   const dataish = has(/\b(how much|how many|total|amount|figure|figures|show|list|give me|value|what was|what were|top|best|highest|lowest|most|least)\b/, q)
     || !!range || Object.keys(found).length > 0;
 
-  const billNo = billNumberIn(text);
+  const billNo = billNumberIn(raw);
   const salesWords = /\b(sale|sales|sell|sold|selling|revenue|turnover|income|takings|billed|bills|earned|earn|made|business)\b/;
   const owesWords = /\b(owe|owes|owing|outstanding|debt|debts|dues|receivable|receivables|unpaid|arrears|balance|balances|credit customers|debtors?)\b/;
   const groupWord = q.match(/\b(reps?|sales ?reps?|lorry|lorries|vehicles?|routes?|customers?|shops?)\b/);
@@ -436,6 +549,17 @@ export function detectIntent(text: string, found: Found, range: Range | null): I
 
   let data: Intent | null = null;
   if (billNo && has(/\b(bill|invoice|order|receipt|ord)\b/, q)) data = { type: 'bill', number: billNo };
+  else if (has(/\b(compare|comparison|compared|vs|versus|growth|grew|increase|increased|decrease|decreased|dropped|better than|worse than)\b/, q)) data = { type: 'compare' };
+  else if (has(/\b(trend|trends|daily|day by day|per day|each day|by day|every day|day wise|monthly|per month|each month|by month|month by month|month wise|graph|chart)\b/, q)
+    && !has(/\b(target|targets|expenses?)\b/, q)) data = { type: 'trend', by: has(/\b(monthly|per month|each month|by month|month by month|month wise)\b/, q) ? 'month' : 'day' };
+  else if (has(/\b(profit|profits|profitable|margin|margins|loss|earnings)\b/, q)) data = { type: 'profit' };
+  else if (has(/\b(target|targets|quota|achievement|achieved|progress)\b/, q)) data = { type: 'targets' };
+  else if (has(/\b(settlements?|settled|shortages?|short|missing|handed over|handover|discrepanc(y|ies))\b/, q)) data = { type: 'settlements' };
+  else if (has(/\b(over (the |their )?(credit )?limits?|above (the |their )?(credit )?limits?|exceed(ed|ing|s)? (the |their )?(credit )?limits?|credit limits?|near (the |their )?limits?)\b/, q)) data = { type: 'overLimit' };
+  else if (has(/\b(inactive|dormant|stopped buying|not buying|not billed|no bills? (for|in|since)|havent (bought|ordered|billed)|did not (buy|order)|didnt (buy|order)|not (bought|ordered)|lost customers?|no orders?)\b/, q)) data = { type: 'inactive' };
+  else if (has(/\b(not selling|not sold|no sales|unsold|dead stock|never sold|zero sales|didnt sell|did not sell)\b/, q)) data = { type: 'notSelling' };
+  else if (has(/\b(returns?|returned|damages?|damaged|stale|expired)\b/, q) && (dataish || !howTo)) data = { type: 'returns' };
+  else if ((has(/\b(collections?|payments?|old dues|dues collected)\b/, q) || (has(/\b(collected|received)\b/, q) && !has(/\b(cash|sales?)\b/, q))) && !found.customer && !has(/\bcheques?\b/, q) && (dataish || !howTo)) data = { type: 'collections' };
   else if (has(/\b(cheques?|checks?|pdc)\b/, q) && !howTo) data = { type: 'cheques' };
   else if (has(owesWords, q) && !has(/\bstock\b/, q)) data = found.customer ? { type: 'customer' } : { type: 'balances' };
   else if (groupBy && has(/\b(by|per|each|wise|which|who|best|top|most|highest|lowest|least|ranking|rank|compare)\b/, q)
@@ -508,7 +632,7 @@ function makeAnswerers(d: AssistantDeps) {
     const [orders, cancelled] = await Promise.all([
       prisma.order.findMany({
         where,
-        select: { netTotal: true, subtotal: true, discountAmount: true, returnAmount: true, paidAmount: true, cashReceived: true, paymentMethod: true,
+        select: { netTotal: true, subtotal: true, discountAmount: true, returnAmount: true, paidAmount: true, cashReceived: true, paymentMethod: true, customerId: true,
           allocations: { select: { amount: true, payment: { select: { chequeStatus: true } } } } }
       }),
       prisma.order.count({ where: { ...where, status: 'CANCELLED' } })
@@ -532,15 +656,16 @@ function makeAnswerers(d: AssistantDeps) {
     }
     const lines = [
       `Sales${filterText(f)}, ${r.label}:`,
-      `- Bills: ${orders.length}${cancelled ? ` (plus ${cancelled} cancelled)` : ''}`,
-      `- Net sales: ${rs(net)}`,
+      `- Bills: ${orders.length}${cancelled ? ` (plus ${cancelled} cancelled)` : ''}${orders.length ? `, to ${new Set(orders.map((o: any) => o.customerId)).size} customers` : ''}`,
+      `- Net sales: ${rs(net)}${orders.length ? ` (average bill ${rs(net / orders.length)})` : ''}`,
       `- Paid on the bills: ${rs(cash + cheque)}${cheque ? ` (cash ${rs(cash)}, cheque ${rs(cheque)})` : ''}`,
       `- Credit given: ${rs(credit)}`
     ];
     if (disc || ret) lines.push(`- Discounts ${rs(disc)}, returns taken off ${rs(ret)} (before these: ${rs(gross)})`);
     lines.push(`- Old dues collected: ${rs(duesTotal)}${duesTotal && duesCash !== duesTotal ? ` (cash ${rs(duesCash)})` : ''}`);
     if (pf.repId || pf.routeId) lines.push('(Old dues are counted for all reps and routes.)');
-    return { reply: lines.join('\n'), suggestions: ['Top 10 products ' + (r.label.startsWith('today') ? 'today' : 'this month'), 'Sales by rep this month'] };
+    const isToday = r.label.startsWith('today');
+    return { reply: lines.join('\n'), suggestions: [isToday ? 'Compare today with yesterday' : `Compare ${r.label.split(' (')[0]} with the period before${filterText(f)}`, 'Top 10 products ' + (isToday ? 'today' : 'this month'), 'Sales by rep this month'] };
   }
 
   async function salesBy(r: Range, by: 'rep' | 'lorry' | 'route' | 'customer', f: Found, limit: number): Promise<Answer> {
@@ -765,19 +890,362 @@ function makeAnswerers(d: AssistantDeps) {
     return { reply: lines.join('\n') };
   }
 
-  return { sales, salesBy, products, balances, customer, lorries, stock, bill, expenses, cheques };
+  // Bills of a period, totalled (for comparisons and trends)
+  async function salesTotals(r: Range, f: Found) {
+    const orders = await prisma.order.findMany({
+      where: { status: { not: 'CANCELLED' }, createdAt: when(r), ...orderFilter(f) },
+      select: { netTotal: true, paidAmount: true, cashReceived: true, paymentMethod: true, customerId: true, createdAt: true,
+        allocations: { select: { amount: true, payment: { select: { chequeStatus: true } } } } }
+    });
+    let net = 0, paid = 0, credit = 0;
+    for (const o of orders) { const sp = d.splitBillAtBilling(o); net += o.netTotal || 0; paid += sp.paid; credit += sp.credit; }
+    return { orders, net, paid, credit, bills: orders.length, customers: new Set(orders.map((o: any) => o.customerId)).size };
+  }
+
+  const change = (now: number, before: number, money = true) => {
+    const fm = (n: number) => (money ? rs(n) : qf(n));
+    if (Math.abs(before) < 0.005) return `${fm(now)} vs ${fm(before)}`;
+    const pct = ((now - before) / Math.abs(before)) * 100;
+    const how = Math.abs(pct) < 0.05 ? 'no change' : `${pct > 0 ? '▲ up' : '▼ down'} ${Math.abs(pct).toFixed(1)}%`;
+    return `${fm(now)} vs ${fm(before)} (${how})`;
+  };
+
+  async function compare(a: Range, b: Range, f: Found, metric: 'sales' | 'expenses' | 'profit'): Promise<Answer> {
+    const amb = ambiguity(f, ['lorry', 'rep', 'route', 'customer']); if (amb) return amb;
+    if (metric === 'profit') {
+      const [x, y] = await Promise.all([d.computeProfitAndLoss(a.from, new Date(a.to.getTime() - 1)), d.computeProfitAndLoss(b.from, new Date(b.to.getTime() - 1))]);
+      return {
+        reply: [`Profit, ${a.label} vs ${b.label}:`,
+          `- Sales after discounts and returns: ${change(x.summary.netRevenue, y.summary.netRevenue)}`,
+          `- Gross profit: ${change(x.summary.grossProfit, y.summary.grossProfit)}`,
+          `- Expenses: ${change(x.summary.totalExpenses, y.summary.totalExpenses)}`,
+          `- Net profit: ${change(x.summary.netOperatingProfit, y.summary.netOperatingProfit)}`,
+          ...(Object.keys(f).length ? ['(Profit is for the whole business.)'] : [])].join('\n')
+      };
+    }
+    if (metric === 'expenses') {
+      const sum = async (r: Range) => (await prisma.expense.aggregate({ where: { date: when(r), ...(f.lorry?.length === 1 ? { lorryId: f.lorry[0].id } : {}) }, _sum: { amount: true } }))._sum.amount || 0;
+      const [x, y] = await Promise.all([sum(a), sum(b)]);
+      return { reply: `Expenses${f.lorry?.length === 1 ? ` for lorry ${f.lorry[0].name}` : ''}, ${a.label} vs ${b.label}:\n- ${change(x, y)}` };
+    }
+    const [x, y] = await Promise.all([salesTotals(a, f), salesTotals(b, f)]);
+    return {
+      reply: [`Sales${filterText(f)}, ${a.label} vs ${b.label}:`,
+        `- Net sales: ${change(x.net, y.net)}`,
+        `- Bills: ${change(x.bills, y.bills, false)}`,
+        `- Average bill: ${change(x.bills ? x.net / x.bills : 0, y.bills ? y.net / y.bills : 0)}`,
+        `- Customers billed: ${change(x.customers, y.customers, false)}`,
+        `- Paid on the bills: ${change(x.paid, y.paid)}`,
+        `- Given on credit: ${change(x.credit, y.credit)}`].join('\n'),
+      suggestions: ['Daily sales this month', 'Compare profit this month with last month']
+    };
+  }
+
+  async function trend(r: Range, by: 'day' | 'month', f: Found): Promise<Answer> {
+    const amb = ambiguity(f, ['lorry', 'rep', 'route', 'customer']); if (amb) return amb;
+    const end = new Date(Math.min(r.to.getTime(), addDays(startOfDay(new Date()), 1).getTime()));
+    const days = Math.round((end.getTime() - r.from.getTime()) / 86400000);
+    if (days <= 0) return { reply: `${cap(r.label)} has not started yet.` };
+    if (by === 'day' && days > 62) by = 'month';
+    const t = await salesTotals({ ...r, to: end }, f);
+    const keyOf = (dt: Date) => (by === 'day' ? `${dt.getFullYear()}-${dt.getMonth()}-${dt.getDate()}` : `${dt.getFullYear()}-${dt.getMonth()}`);
+    const buckets: Array<{ label: string; v: number; n: number }> = [];
+    const idx = new Map<string, number>();
+    for (let c = new Date(r.from); c < end; c = by === 'day' ? addDays(c, 1) : new Date(c.getFullYear(), c.getMonth() + 1, 1)) {
+      idx.set(keyOf(c), buckets.length);
+      buckets.push({
+        label: by === 'day' ? `${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][c.getDay()]} ${fmtD(c).replace(/ \d{4}$/, '')}` : `${cap(MONTHS[c.getMonth()]).slice(0, 3)} ${c.getFullYear()}`,
+        v: 0, n: 0
+      });
+    }
+    for (const o of t.orders) { const i = idx.get(keyOf(new Date(o.createdAt))); if (i !== undefined) { buckets[i].v += o.netTotal || 0; buckets[i].n++; } }
+    const max = Math.max(...buckets.map(x => x.v), 1);
+    const withSales = buckets.filter(x => x.n > 0);
+    if (!withSales.length) return { reply: `No bills${filterText(f)} in ${r.label}.` };
+    const best = withSales.reduce((a, x) => (x.v > a.v ? x : a));
+    const worst = withSales.reduce((a, x) => (x.v < a.v ? x : a));
+    const unit = by === 'day' ? 'day' : 'month';
+    return {
+      reply: [
+        `${by === 'day' ? 'Daily' : 'Monthly'} sales${filterText(f)}, ${r.label}:`,
+        ...withSales.map(x => `${x.label}: ${rs(x.v)} (${x.n} bill${x.n === 1 ? '' : 's'}) ${'█'.repeat(Math.max(1, Math.round((x.v / max) * 10)))}`),
+        ...(withSales.length < buckets.length ? [`No bills on the other ${buckets.length - withSales.length} ${unit}${buckets.length - withSales.length === 1 ? '' : 's'}.`] : []),
+        `Total ${rs(t.net)} from ${t.bills} bills; average ${rs(t.net / buckets.length)} a ${unit} over ${buckets.length} ${unit}s${withSales.length < buckets.length ? ` (${rs(t.net / withSales.length)} a ${unit} with sales)` : ''}.`,
+        ...(withSales.length > 1 ? [`Best ${unit}: ${best.label} (${rs(best.v)}); lowest ${unit} with sales: ${worst.label} (${rs(worst.v)}).`] : [])
+      ].join('\n')
+    };
+  }
+
+  async function profit(r: Range, f: Found): Promise<Answer> {
+    const pl = await d.computeProfitAndLoss(r.from, new Date(r.to.getTime() - 1));
+    const sm = pl.summary;
+    const pct = (n: number) => `${(Number(n) || 0).toFixed(1)}%`;
+    if (f.product?.length) {
+      const ids = new Set(f.product.map(p => p.id));
+      const rows = (pl.productBreakdown || []).filter((p: any) => ids.has(p.productId));
+      if (!rows.length) return { reply: `${f.product.map(p => p.name).join(', ')}: no sales in ${r.label}.` };
+      return {
+        reply: [`Profit by product, ${r.label}:`,
+          ...rows.map((p: any) => `- ${p.name}: sold ${qf(p.unitsSold)}${p.unitsFree ? ` (+${qf(p.unitsFree)} free)` : ''} for ${rs(p.revenue)}, cost ${rs(p.totalCost)}, profit ${rs(p.grossProfit)} (margin ${pct(p.margin)})`)].join('\n')
+      };
+    }
+    const top = (pl.productBreakdown || []).filter((p: any) => p.revenue > 0).slice(0, 3);
+    return {
+      reply: [
+        `Profit, ${r.label}:`,
+        `- Sales after discounts and returns: ${rs(sm.netRevenue)} (${sm.totalOrdersCount} bills)`,
+        `- Cost of the goods sold, free issues included: ${rs(sm.totalCostOfSales)}`,
+        `- Gross profit: ${rs(sm.grossProfit)} (margin ${pct(sm.grossProfitMargin)})`,
+        `- Expenses: ${rs(sm.totalExpenses)}`,
+        `- Net profit: ${rs(sm.netOperatingProfit)} (margin ${pct(sm.netProfitMargin)})`,
+        ...(top.length ? ['Most profitable products:', ...top.map((p: any, i: number) => `${i + 1}. ${p.name}: ${rs(p.grossProfit)} (margin ${pct(p.margin)})`)] : []),
+        `(Same figures as the Profit & Loss page${['lorry', 'rep', 'route', 'customer'].some(k => (f as any)[k]) ? '; profit is for the whole business' : ''}.)`
+      ].join('\n'),
+      suggestions: [`Compare profit ${r.label.split(' (')[0]} with the period before`]
+    };
+  }
+
+  async function targets(f: Found): Promise<Answer> {
+    const amb = ambiguity(f, ['rep']); if (amb) return amb;
+    const reps = await prisma.user.findMany({
+      where: { role: 'REP', status: 'ACTIVE', ...(f.rep?.length === 1 ? { id: f.rep[0].id } : {}) },
+      select: { id: true, fullName: true, monthlyTarget: true, dailyTarget: true }, orderBy: { fullName: 'asc' }
+    });
+    if (!reps.length) return { reply: 'No active reps found.' };
+    const month = presetRange('month'), today = presetRange('today');
+    const sumBy = async (r: Range) => {
+      const rows = await prisma.order.groupBy({ by: ['repId'], where: { status: { not: 'CANCELLED' }, createdAt: when(r), repId: { in: reps.map((x: any) => x.id) } }, _sum: { netTotal: true } });
+      return new Map<string, number>(rows.map((x: any) => [x.repId, x._sum.netTotal || 0]));
+    };
+    const [m, t] = await Promise.all([sumBy(month), sumBy(today)]);
+    const now = new Date();
+    const daysLeft = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate() - now.getDate() + 1;
+    const lines = [`Targets, ${month.label} (${daysLeft} day${daysLeft === 1 ? '' : 's'} left, today included):`];
+    for (const r of reps) {
+      const done = m.get(r.id) || 0, td = t.get(r.id) || 0;
+      let line = `- ${r.fullName}: ${rs(done)}`;
+      if (r.monthlyTarget > 0) {
+        const left = r.monthlyTarget - done;
+        line += ` of ${rs(r.monthlyTarget)} (${((done / r.monthlyTarget) * 100).toFixed(1)}%); ${left > 0 ? `needs ${rs(left / daysLeft)} a day to reach it` : 'target reached'}`;
+      } else line += ' (no monthly target set)';
+      line += `; today ${rs(td)}${r.dailyTarget > 0 ? ` of ${rs(r.dailyTarget)} (${((td / r.dailyTarget) * 100).toFixed(0)}%)` : ''}`;
+      lines.push(line);
+    }
+    lines.push("(Net totals of each rep's bills. Reports > Sales Reps has the full view.)");
+    return { reply: lines.join('\n') };
+  }
+
+  async function settlements(r: Range, f: Found, onlyProblems: boolean): Promise<Answer> {
+    const amb = ambiguity(f, ['lorry']); if (amb) return amb;
+    const ids = await prisma.lorryLoading.findMany({
+      where: { status: 'SETTLED', settledAt: when(r), ...(f.lorry?.length === 1 ? { lorryId: f.lorry[0].id } : {}) },
+      select: { id: true }, orderBy: { settledAt: 'desc' }, take: 60
+    });
+    if (!ids.length) return { reply: `No lorries were settled${f.lorry?.length === 1 ? ` (lorry ${f.lorry[0].name})` : ''} in ${r.label}.`, suggestions: ['Settlements this month'] };
+    const all: any[] = [];
+    for (const x of ids) { const s = await d.settlementSummary(x.id); if (s) all.push(s); }
+    const isBad = (x: any) => Math.abs(x.money.difference) >= 0.01 || x.stock.short > 0.0001 || x.stock.extra > 0.0001;
+    const bad = all.filter(isBad);
+    const list = onlyProblems ? bad : all;
+    const short = all.reduce((a, x) => a + Math.max(0, -x.money.difference), 0);
+    const missing = all.reduce((a, x) => a + (x.stock.short || 0), 0);
+    const lines = [`Settlements${f.lorry?.length === 1 ? ` of lorry ${f.lorry[0].name}` : ''}, ${r.label}: ${all.length}; ${bad.length ? `${bad.length} need${bad.length === 1 ? 's' : ''} checking` : 'cash and stock matched on all of them'}.`];
+    for (const x of list.slice(0, LIST_CAP)) {
+      const diff = x.money.difference;
+      const res = [Math.abs(diff) < 0.01 ? 'cash correct' : diff < 0 ? `cash SHORT ${rs(-diff)}` : `cash extra ${rs(diff)}`];
+      if (x.type === 'FULL') res.push(x.stock.short > 0.0001 ? `${qf(x.stock.short)} units MISSING` : x.stock.extra > 0.0001 ? `${qf(x.stock.extra)} units extra` : 'stock correct');
+      else res.push(x.stock.stayedOnLorry > 0.0001 ? `${qf(x.stock.stayedOnLorry)} units stayed on the lorry` : 'nothing stayed on the lorry');
+      const at = new Date(x.settledAt);
+      lines.push(`- ${x.lorry.vehicleNumber}, ${fmtD(at)} (${x.type === 'FULL' ? 'full' : 'cash only'}, ${x.loadingNumber}): handed over ${rs(x.money.handedOver)} of ${rs(x.money.expectedCash)} expected; ${res.join(', ')}`);
+    }
+    if (short > 0.009 || missing > 0.0001) lines.push(`Total cash short: ${rs(short)}; stock missing: ${qf(missing)} units.`);
+    lines.push('Reports > Settlements shows each one in full.');
+    return { reply: lines.join('\n') };
+  }
+
+  async function returns(r: Range, f: Found): Promise<Answer> {
+    const amb = ambiguity(f, ['lorry', 'rep', 'route', 'customer']); if (amb) return amb;
+    const rows = await prisma.orderReturn.findMany({
+      where: { order: { status: { not: 'CANCELLED' }, createdAt: when(r), ...orderFilter(f) }, ...(f.product ? { productId: { in: f.product.map(p => p.id) } } : {}) },
+      select: { quantity: true, total: true, returnType: true, product: { select: { name: true } }, order: { select: { customer: { select: { name: true } } } } }
+    });
+    if (!rows.length) return { reply: `No returns${filterText(f)} in ${r.label}.` };
+    const good = rows.filter((x: any) => x.returnType !== 'DAMAGE'), dmg = rows.filter((x: any) => x.returnType === 'DAMAGE');
+    const sum = (a: any[], k: 'quantity' | 'total') => a.reduce((s2: number, x: any) => s2 + (x[k] || 0), 0);
+    const top = (key: (x: any) => string) => {
+      const m = new Map<string, { v: number; q: number }>();
+      for (const x of rows) { const k = key(x); const e = m.get(k) || { v: 0, q: 0 }; e.v += x.total || 0; e.q += x.quantity || 0; m.set(k, e); }
+      return [...m.entries()].sort((a, b) => b[1].v - a[1].v).slice(0, 5);
+    };
+    return {
+      reply: [
+        `Returns${filterText(f)}, ${r.label}: ${rs(sum(rows, 'total'))}`,
+        `- Good (back to sellable stock): ${qf(sum(good, 'quantity'))} units, ${rs(sum(good, 'total'))}`,
+        `- Damaged: ${qf(sum(dmg, 'quantity'))} units, ${rs(sum(dmg, 'total'))}`,
+        'Most returned products:', ...top(x => x.product?.name || 'Item').map(([k, v], i) => `${i + 1}. ${k}: ${qf(v.q)} units, ${rs(v.v)}`),
+        ...(f.customer ? [] : ['Customers returning the most:', ...top(x => x.order?.customer?.name || 'Customer').map(([k, v], i) => `${i + 1}. ${k}: ${rs(v.v)}`)])
+      ].join('\n')
+    };
+  }
+
+  async function inactive(text: string, f: Found, limit: number): Promise<Answer> {
+    const amb = ambiguity(f, ['route']); if (amb) return amb;
+    const q = norm(text);
+    const words: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, six: 6 };
+    const span = q.match(/\b(\d{1,3}|a|an|one|two|three|four|six)?\s*(days?|weeks?|months?)\b/);
+    const n = span ? (span[1] ? Number(span[1]) || words[span[1]] : 1) : 0;
+    const days = span ? Math.max(1, n * (/^w/.test(span[2]) ? 7 : /^m/.test(span[2]) ? 30 : 1)) : 30;
+    const cutoff = addDays(startOfDay(new Date()), -days);
+    const custs = await prisma.customer.findMany({ where: f.route?.length === 1 ? { routeId: f.route[0].id } : {}, select: { id: true, name: true, code: true, outstandingBalance: true, route: { select: { name: true } } } });
+    if (!custs.length) return { reply: 'No customers found.' };
+    const last = await prisma.order.groupBy({ by: ['customerId'], where: { status: { not: 'CANCELLED' }, customerId: { in: custs.map((c: any) => c.id) } }, _max: { createdAt: true } });
+    const lastMap = new Map<string, Date>(last.filter((x: any) => x._max.createdAt).map((x: any) => [x.customerId, new Date(x._max.createdAt)]));
+    const quiet = custs.map((c: any) => ({ ...c, last: lastMap.get(c.id) || null }))
+      .filter((c: any) => !c.last || c.last < cutoff)
+      .sort((a: any, b: any) => (b.last?.getTime() || 0) - (a.last?.getTime() || 0));
+    if (!quiet.length) return { reply: `Every customer${filterText(f)} was billed in the last ${days} days.` };
+    const ago = (dt: Date) => Math.round((startOfDay(new Date()).getTime() - startOfDay(dt).getTime()) / 86400000);
+    return {
+      reply: [`${quiet.length} of ${custs.length} customers${filterText(f)} have no bill in the last ${days} days (most recent first):`,
+        ...quiet.slice(0, limit).map((c: any) => `- ${c.name} (${c.code}${c.route ? `, ${c.route.name}` : ''}): ${c.last ? `last bill ${fmtD(c.last)}, ${ago(c.last)} days ago` : 'never billed'}${c.outstandingBalance > 0.009 ? `; owes ${rs(c.outstandingBalance)}` : ''}`),
+        ...(quiet.length > limit ? [`...and ${quiet.length - limit} more.`] : [])].join('\n'),
+      suggestions: [days === 30 ? 'Customers with no bills for 60 days' : 'Customers with no bills for 30 days']
+    };
+  }
+
+  async function overLimit(f: Found, limit: number): Promise<Answer> {
+    const amb = ambiguity(f, ['route']); if (amb) return amb;
+    const rows = await prisma.customer.findMany({
+      where: { outstandingBalance: { gt: 0.009 }, creditLimit: { gt: 0 }, ...(f.route?.length === 1 ? { routeId: f.route[0].id } : {}) },
+      select: { name: true, code: true, outstandingBalance: true, creditLimit: true, route: { select: { name: true } } }
+    });
+    const over = rows.filter((c: any) => c.outstandingBalance > c.creditLimit + 0.009)
+      .sort((a: any, b: any) => (b.outstandingBalance - b.creditLimit) - (a.outstandingBalance - a.creditLimit));
+    const near = rows.filter((c: any) => c.outstandingBalance <= c.creditLimit + 0.009 && c.outstandingBalance >= c.creditLimit * 0.9)
+      .sort((a: any, b: any) => b.outstandingBalance / b.creditLimit - a.outstandingBalance / a.creditLimit);
+    if (!over.length && !near.length) return { reply: `No customer${filterText(f)} is over or close to their credit limit.` };
+    return {
+      reply: [
+        `Over their credit limit${filterText(f)}: ${over.length ? over.length : 'none'}`,
+        ...over.slice(0, limit).map((c: any) => `- ${c.name} (${c.code}${c.route ? `, ${c.route.name}` : ''}): owes ${rs(c.outstandingBalance)}, limit ${rs(c.creditLimit)}, over by ${rs(c.outstandingBalance - c.creditLimit)}`),
+        ...(over.length > limit ? [`...and ${over.length - limit} more.`] : []),
+        ...(near.length ? [`Close to the limit (90% or more): ${near.length}`, ...near.slice(0, 10).map((c: any) => `- ${c.name}: owes ${rs(c.outstandingBalance)} of ${rs(c.creditLimit)}`)] : [])
+      ].join('\n')
+    };
+  }
+
+  async function notSelling(r: Range, f: Found, limit: number): Promise<Answer> {
+    const amb = ambiguity(f, ['lorry', 'rep', 'route', 'customer']); if (amb) return amb;
+    const sold = await prisma.orderItem.findMany({ where: { order: { status: { not: 'CANCELLED' }, createdAt: when(r), ...orderFilter(f) } }, select: { productId: true }, distinct: ['productId'] });
+    const soldIds = new Set(sold.map((x: any) => x.productId));
+    const prods = await prisma.product.findMany({ where: { isRawMaterial: false }, select: { id: true, name: true, unit: true, currentStock: true }, orderBy: { currentStock: 'desc' } });
+    const idle = prods.filter((p: any) => !soldIds.has(p.id));
+    if (!idle.length) return { reply: `Every product sold at least once${filterText(f)} in ${r.label}.` };
+    return {
+      reply: [`${idle.length} of ${prods.length} products had no sales${filterText(f)} in ${r.label} (most stock first):`,
+        ...idle.slice(0, limit).map((p: any) => `- ${p.name}: ${qf(p.currentStock)} ${p.unit} in the warehouse`),
+        ...(idle.length > limit ? [`...and ${idle.length - limit} more.`] : [])].join('\n')
+    };
+  }
+
+  async function collections(r: Range, f: Found): Promise<Answer> {
+    const amb = ambiguity(f, ['lorry']); if (amb) return amb;
+    const pays = await prisma.customerPayment.findMany({
+      where: { createdAt: when(r), ...(f.lorry?.length === 1 ? { lorryId: f.lorry[0].id } : {}) },
+      select: { amount: true, paymentMethod: true, chequeStatus: true, createdAt: true, customer: { select: { name: true } },
+        allocations: { select: { order: { select: { paymentMethod: true, createdAt: true } } } } }
+    });
+    const real = pays.filter((p: any) => !d.isBillTimeCheque(p) && p.chequeStatus !== 'BOUNCED');
+    if (!real.length) return { reply: `No payments were collected for old bills${f.lorry?.length === 1 ? ` by lorry ${f.lorry[0].name}` : ''} in ${r.label}.` };
+    const by = new Map<string, number>(), who = new Map<string, number>();
+    for (const p of real) {
+      by.set(p.paymentMethod, (by.get(p.paymentMethod) || 0) + (p.amount || 0));
+      const k = p.customer?.name || 'Customer';
+      who.set(k, (who.get(k) || 0) + (p.amount || 0));
+    }
+    const label = (m: string) => (m === 'CASH' ? 'Cash' : m === 'CHEQUE' ? 'Cheque' : m === 'BANK_TRANSFER' ? 'Bank transfer' : cap(m.toLowerCase().replace(/_/g, ' ')));
+    return {
+      reply: [`Payments collected for old bills${f.lorry?.length === 1 ? ` by lorry ${f.lorry[0].name}` : ''}, ${r.label}: ${rs(real.reduce((a: number, p: any) => a + (p.amount || 0), 0))} (${real.length} payment${real.length === 1 ? '' : 's'})`,
+        ...[...by.entries()].sort((a, b) => b[1] - a[1]).map(([m, v]) => `- ${label(m)}: ${rs(v)}`),
+        'Paid the most:', ...[...who.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([k, v], i) => `${i + 1}. ${k}: ${rs(v)}`)].join('\n')
+    };
+  }
+
+  return { sales, salesBy, products, balances, customer, lorries, stock, bill, expenses, cheques,
+    compare, trend, profit, targets, settlements, returns, inactive, overLimit, notSelling, collections };
 }
 
-const NOT_UNDERSTOOD = `Sorry, I didn't understand that. I can only help with this app: how to use it, and its figures (sales, products, customer balances, lorries, stock, bills, expenses, cheques).
+const NOT_UNDERSTOOD = `Sorry, I didn't understand that. I can only help with this app: how to use it, and its figures (sales, profit, products, customers, lorries, settlements, stock, bills, expenses, cheques). Type "help" to see everything I can answer.
 Try asking it like one of these:`;
+
+const CAPABILITIES = `I answer questions about this app and its figures. For example:
+- Sales: "sales today", "sales of lorry 1001 this month", "sales by rep last month"
+- Compare: "compare this month with last month", "today vs yesterday", "profit this month vs last month"
+- Trends: "daily sales this month", "monthly sales this year"
+- Profit: "profit this month", "profit on <product> last month"
+- Products: "top 10 products this week", "slow moving products", "products not selling for 30 days"
+- Customers: "who owes the most", "customers over credit limit", "customers with no bills for 30 days", "details of <customer>"
+- Lorries: "what's on each lorry", "settlements this week", "settlement shortages last month"
+- Reps: "rep targets", "<rep name> target"
+- Also: stock and low stock, returns, payments collected, cheques, expenses, a bill by its number
+- How to: "how do I settle a lorry?", "how to edit a bill", "how to add a customer"
+Add a period ("today", "last week", "december", "1/12 to 15/12") and a name (lorry, rep, route, customer or product). Small spelling mistakes, short forms and Singlish ("ada vikunuwa kiyada") are fine, and you can ask two or three questions at once, one per line.`;
+
+/** The period a comparison is made against: today -> yesterday, this month -> the same days of last month */
+export function previousPeriod(r: Range): Range {
+  const days = Math.max(1, Math.round((r.to.getTime() - r.from.getTime()) / 86400000));
+  const span = (a: Date, b: Date) => (Math.round((b.getTime() - a.getTime()) / 86400000) <= 1 ? fmtD(a) : `${fmtD(a)} to ${fmtD(addDays(b, -1))}`);
+  if (r.label.startsWith('today')) { const y = addDays(r.from, -1); return { from: y, to: r.from, label: `yesterday (${fmtD(y)})` }; }
+  if (r.label.startsWith('this month')) {
+    const from = new Date(r.from.getFullYear(), r.from.getMonth() - 1, 1);
+    const to = new Date(Math.min(addDays(from, days).getTime(), r.from.getTime()));
+    return { from, to, label: `the same days of last month (${span(from, to)})` };
+  }
+  if (r.label.startsWith('this year')) {
+    const from = new Date(r.from.getFullYear() - 1, 0, 1);
+    return { from, to: addDays(from, days), label: `the same days of last year (${span(from, addDays(from, days))})` };
+  }
+  if (r.label.startsWith('this week')) {
+    const from = addDays(r.from, -7);
+    return { from, to: addDays(from, days), label: `the same days of last week (${span(from, addDays(from, days))})` };
+  }
+  // A whole calendar month -> the month before
+  if (r.from.getDate() === 1 && r.to.getDate() === 1 && days >= 28 && days <= 31) {
+    const from = new Date(r.from.getFullYear(), r.from.getMonth() - 1, 1);
+    return { from, to: r.from, label: `${cap(MONTHS[from.getMonth()])} ${from.getFullYear()}` };
+  }
+  const from = addDays(r.from, -days);
+  return { from, to: r.from, label: days === 1 ? fmtD(from) : `the ${days} days before (${span(from, r.from)})` };
+}
+
+/** "this month vs last month" -> both periods; one period -> it and the one before it */
+export function compareRanges(text: string, now = new Date()): [Range, Range] {
+  const parts = text.split(/\b(?:vs|versus|compared? (?:to|with)|against|with|and|than)\b/i)
+    .map(p => parseRange(p, now)).filter(Boolean) as Range[];
+  if (parts.length >= 2) return [parts[0], parts[1]];
+  const one = parts[0] || parseRange(text, now) || presetRange('month', now);
+  return [one, previousPeriod(one)];
+}
 
 export function createAssistant(deps: AssistantDeps) {
   const ans = makeAnswerers(deps);
 
   async function parse(text: string): Promise<Parsed> {
-    const range = parseRange(text);
-    const found = matchEntities(text, await loadEntities(deps.prisma));
-    return { intent: detectIntent(text, found, range), range, found, text };
+    const ents = await loadEntities(deps.prisma);
+    const clean = cleanQuestion(text, ents.words);
+    const range = parseRange(clean);
+    const found = matchEntities(text, ents.list);
+    return { intent: detectIntent(clean, found, range, text), range, found, text: clean };
+  }
+
+  /** Several questions in one message (one per line, or split by "?" or ";") are answered one by one */
+  async function answerAll(question: string, previousQuestion?: string): Promise<Answer> {
+    const parts = question.split(/\?+|\n+|;/).map(p => p.trim()).filter(p => p.split(/\s+/).length >= 2).slice(0, 3);
+    if (parts.length <= 1) return answer(question, previousQuestion);
+    const out: Answer[] = [];
+    let prev = previousQuestion;
+    for (const part of parts) { out.push(await answer(part, prev)); prev = part; }
+    return { reply: out.map(o => o.reply).join('\n\n'), suggestions: out[out.length - 1].suggestions };
   }
 
   async function answer(question: string, previousQuestion?: string): Promise<Answer> {
@@ -787,11 +1255,15 @@ export function createAssistant(deps: AssistantDeps) {
     if ((!p.intent || (followUp && !['help', 'bill'].includes(p.intent.type))) && (p.range || Object.keys(p.found).length) && previousQuestion) {
       const prev = await parse(previousQuestion);
       if (prev.intent && !['greeting', 'thanks', 'help'].includes(prev.intent.type)) {
-        p = { intent: prev.intent, range: p.range || prev.range, found: { ...prev.found, ...p.found }, text: `${previousQuestion} ${question}` };
+        p = { intent: prev.intent, range: p.range || prev.range, found: { ...prev.found, ...p.found }, text: `${prev.text} ${p.text}` };
       }
     }
     const it = p.intent;
-    if (!it) return { reply: `${NOT_UNDERSTOOD}`, suggestions: DEFAULT_SUGGESTIONS };
+    if (!it) {
+      // A help topic that partly matches is offered first
+      const h = bestHelp(p.text);
+      return { reply: NOT_UNDERSTOOD, suggestions: [...(h ? [`How to: ${h.topic.title}`] : []), ...DEFAULT_SUGGESTIONS].slice(0, 8) };
+    }
     const q = norm(p.text);
     const topN = Math.min(LIST_CAP, Math.max(1, Number((q.match(/\b(?:top|best|first|lowest|least|bottom)\s+(\d{1,2})\b/) || [])[1]) || 10));
     switch (it.type) {
@@ -808,10 +1280,25 @@ export function createAssistant(deps: AssistantDeps) {
       case 'bill': return ans.bill(it.number);
       case 'expenses': return ans.expenses(p.range || presetRange('month'), p.found);
       case 'cheques': return ans.cheques();
+      case 'capabilities': return { reply: CAPABILITIES, suggestions: DEFAULT_SUGGESTIONS.slice(0, 4) };
+      case 'compare': {
+        const [a, b] = compareRanges(p.text);
+        const metric = /\b(profit|profits|margin|loss)\b/.test(q) ? 'profit' : /\b(expenses?|spent|spend|fuel)\b/.test(q) ? 'expenses' : 'sales';
+        return ans.compare(a, b, p.found, metric);
+      }
+      case 'trend': return ans.trend(p.range || (it.by === 'month' ? parseRange('this year')! : presetRange('month')), it.by, p.found);
+      case 'profit': return ans.profit(p.range || presetRange('month'), p.found);
+      case 'targets': return ans.targets(p.found);
+      case 'settlements': return ans.settlements(p.range || parseRange('last 7 days')!, p.found, /\b(short|shortages?|missing|problems?|wrong|discrepanc(y|ies)|mismatch)\b/.test(q));
+      case 'returns': return ans.returns(p.range || presetRange('month'), p.found);
+      case 'inactive': return ans.inactive(p.text, p.found, topN === 10 ? 15 : topN);
+      case 'overLimit': return ans.overLimit(p.found, topN === 10 ? 15 : topN);
+      case 'notSelling': return ans.notSelling(p.range || parseRange('last 30 days')!, p.found, topN === 10 ? 15 : topN);
+      case 'collections': return ans.collections(p.range || presetRange('today'), p.found);
     }
   }
 
-  return { answer, parse };
+  return { answer: answerAll, parse };
 }
 
 // ---------------------------------------------------------------------------
