@@ -2764,6 +2764,106 @@ app.post('/api/lorries/:id/load', async (req: Request, res: Response) => {
   }
 });
 
+// Unload (loading correction): items loaded by mistake go from the lorry back to the warehouse and come off
+// the open gate pass, as if they had never been loaded. Only what was loaded on this gate pass and is still
+// on the lorry can be unloaded (sold units stay; stock carried over from a cash-only settlement is counted at
+// the next full settlement).
+app.post('/api/lorries/:id/unload', async (req: Request, res: Response) => {
+  const { id: lorryId } = req.params;
+  const { items, notes } = req.body || {};
+  if (!Array.isArray(items) || items.length === 0) {
+    return res.status(400).json({ error: 'Choose at least one item to unload.' });
+  }
+  try {
+    const result = await prisma.$transaction(async (tx) => {
+      const lorry = await tx.lorry.findUniqueOrThrow({ where: { id: lorryId } });
+      let open = await tx.lorryLoading.findFirst({
+        where: { lorryId, status: { in: ['LOADED', 'IN_TRANSIT'] } },
+        orderBy: { date: 'desc' },
+        include: { items: { include: { product: true } } }
+      });
+      if (open) {
+        const settledLater = await tx.lorryLoading.findFirst({ where: { lorryId, status: 'SETTLED', date: { gt: open.date } }, select: { id: true } });
+        if (settledLater) open = null;
+      }
+      if (!open) throw new Error(`Lorry ${lorry.vehicleNumber} has no open gate pass to unload from.`);
+
+      const wanted = new Map<string, { qty: number; freeQty: number }>();
+      for (const item of items) {
+        const qty = parseQty(item?.quantity);
+        const freeQty = parseQty(item?.freeQuantity);
+        if (qty < 0 || freeQty < 0) throw new Error('Quantities cannot be negative.');
+        if (qty <= 0 && freeQty <= 0) continue;
+        const w = wanted.get(item.productId) || { qty: 0, freeQty: 0 };
+        w.qty = roundQty(w.qty + qty);
+        w.freeQty = roundQty(w.freeQty + freeQty);
+        wanted.set(item.productId, w);
+      }
+      if (wanted.size === 0) throw new Error('Enter a quantity to unload for at least one item.');
+
+      let unloaded = 0;
+      const summary: string[] = [];
+      for (const [productId, w] of wanted) {
+        const line = open.items.find(i => i.productId === productId);
+        if (!line) throw new Error('That item is not on this gate pass.');
+        const product = line.product;
+        assertQtyAllowed(product, w.qty, w.freeQty);
+        const onLorry = await tx.lorryStock.findUnique({ where: { lorryId_productId: { lorryId, productId } } });
+        const maxQty = roundQty(Math.max(0, Math.min(onLorry?.quantity || 0, line.loadedQty || 0)));
+        const maxFree = roundQty(Math.max(0, Math.min(onLorry?.freeQuantity || 0, line.loadedFreeQty || 0)));
+        if (w.qty > maxQty + QTY_EPS) throw new Error(`Only ${maxQty} ${product.unit} of "${product.name}" can be unloaded (loaded on this gate pass and still on the lorry).`);
+        if (w.freeQty > maxFree + QTY_EPS) throw new Error(`Only ${maxFree} free ${product.unit} of "${product.name}" can be unloaded.`);
+
+        // Lorry -> warehouse
+        await tx.lorryStock.update({
+          where: { lorryId_productId: { lorryId, productId } },
+          data: { quantity: { decrement: w.qty }, freeQuantity: { decrement: w.freeQty } }
+        });
+        await tx.product.update({
+          where: { id: productId },
+          data: { currentStock: w.qty > 0 ? { increment: w.qty } : undefined, freeStock: w.freeQty > 0 ? { increment: w.freeQty } : undefined }
+        });
+        for (const [q, isFree] of [[w.qty, false], [w.freeQty, true]] as Array<[number, boolean]>) {
+          if (q <= 0) continue;
+          await tx.stockMovement.create({
+            data: { productId, type: 'LORRY_RETURN', quantity: q, isFreeIssue: isFree, referenceId: open.loadingNumber,
+              notes: `${isFree ? 'Free issue stock unloaded' : 'Unloaded'} from Lorry ${lorry.vehicleNumber} (loading correction)${notes?.trim() ? `: ${notes.trim()}` : ''}` }
+          });
+        }
+
+        // Gate pass line: as if it was never loaded; a line left with nothing on it is removed
+        const left = {
+          loadedQty: roundQty((line.loadedQty || 0) - w.qty),
+          loadedFreeQty: roundQty((line.loadedFreeQty || 0) - w.freeQty)
+        };
+        const empty = left.loadedQty <= QTY_EPS && left.loadedFreeQty <= QTY_EPS &&
+          lineNetLoaded({ ...line, ...left }) <= QTY_EPS && !(line.soldQty || 0) && !(line.freeQty || 0) &&
+          !(line.returnedQty || 0) && !(line.returnedFreeQty || 0);
+        if (empty) await tx.lorryLoadingItem.delete({ where: { id: line.id } });
+        else await tx.lorryLoadingItem.update({ where: { id: line.id }, data: left });
+
+        unloaded += w.qty + w.freeQty;
+        summary.push(`${product.name} ${roundQty(w.qty)}${w.freeQty ? ` +${roundQty(w.freeQty)} free` : ''}`);
+      }
+
+      await roundQtyNoise(tx);
+      const stamp = new Date().toLocaleString('en-GB', { dateStyle: 'short', timeStyle: 'short' });
+      const updated = await tx.lorryLoading.update({
+        where: { id: open.id },
+        data: {
+          totalLoadedItems: roundQty(Math.max(0, (open.totalLoadedItems || 0) - unloaded)),
+          notes: [open.notes, `[Unloaded ${stamp}: ${summary.join(', ')}${notes?.trim() ? ` - ${notes.trim()}` : ''}]`].filter(Boolean).join('\n')
+        },
+        include: { lorry: { include: { route: true } }, items: { include: { product: true } } }
+      });
+      return { ...updated, unloadedUnits: roundQty(unloaded) };
+    });
+    res.json(result);
+  } catch (error: any) {
+    res.status(400).json({ error: error.message });
+  }
+});
+
 // Record an on-route inter-lorry stock exchange (V2V Transfer)
 app.post('/api/lorries/transfers', async (req: Request, res: Response) => {
   const { paperSlipNumber, fromLorryId, toLorryId, notes, transferredBy, items } = req.body;

@@ -14,7 +14,8 @@ import {
   Search,
   ChevronDown,
   X,
-  Printer
+  Printer,
+  PackageMinus
 } from 'lucide-react';
 import { Lorry, Product, LorryLoading as LorryLoadingType, LorryTransfer } from '../types';
 import { LorryService, ProductService } from '../services/api';
@@ -25,6 +26,7 @@ import { InterLorryTransferPrintModal } from '../components/InterLorryTransferPr
 import { InfoTooltip } from '../components/Tooltip';
 import { useLiveRefresh } from '../hooks/useLiveRefresh';
 import { QtyInput } from '../components/QtyInput';
+import { UnloadItemsModal } from '../components/UnloadItemsModal';
 
 // Kg / Litre items can be loaded in decimals (10.5 = 10 Kg 500 g): keep sums free of float noise
 const roundQ = (n: number) => Math.round(n * 1000) / 1000;
@@ -71,6 +73,8 @@ export const LorryLoading: React.FC<LorryLoadingProps> = ({ isActive = true }) =
 
   // On-Route Inter-Lorry Transfer Modal
   const [isTransferModalOpen, setIsTransferModalOpen] = useState<boolean>(false);
+  // Unload items loaded by mistake (back to the warehouse, off the open gate pass)
+  const [isUnloadOpen, setIsUnloadOpen] = useState<boolean>(false);
   const [isTransferPrintModalOpen, setIsTransferPrintModalOpen] = useState<boolean>(false);
   const [activeTransferSlip, setActiveTransferSlip] = useState<LorryTransfer | null>(null);
 
@@ -428,7 +432,18 @@ export const LorryLoading: React.FC<LorryLoadingProps> = ({ isActive = true }) =
           </p>
         </div>
 
-        <div className="self-start sm:self-auto flex items-center gap-2">
+        <div className="self-start sm:self-auto flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => { setErrorMessage(null); setSuccessMessage(null); setIsUnloadOpen(true); }}
+            disabled={!activeLoading || !selectedLorry}
+            title={activeLoading ? `Take wrongly loaded items off ${activeLoading.loadingNumber} and back to the warehouse` : 'This lorry has no open gate pass'}
+            className="inline-flex items-center gap-2 px-3.5 py-2 bg-white hover:bg-amber-50 border border-amber-300 text-amber-700 active:scale-95 font-bold text-xs rounded-2xl shadow-2xs transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-white"
+          >
+            <PackageMinus className="w-4 h-4" />
+            <span>Unload Items</span>
+          </button>
+
           <button
             type="button"
             onClick={() => setIsTransferModalOpen(true)}
@@ -1262,6 +1277,21 @@ export const LorryLoading: React.FC<LorryLoadingProps> = ({ isActive = true }) =
       />
 
       {/* On-Route Inter-Lorry Stock Transfer Modal */}
+      {isUnloadOpen && selectedLorry && activeLoading && (
+        <UnloadItemsModal
+          lorry={selectedLorry}
+          loading={activeLoading}
+          onClose={() => setIsUnloadOpen(false)}
+          onDone={async (res) => {
+            setIsUnloadOpen(false);
+            setSuccessMessage(`Unloaded ${res.unloadedUnits} units from Lorry ${selectedLorry.vehicleNumber} back to the warehouse. Gate pass ${res.loadingNumber} now has ${res.totalLoadedItems} units loaded.`);
+            setPrintLoadingData(res);
+            await loadData();
+            await fetchActiveLoading(selectedLorryId);
+          }}
+        />
+      )}
+
       <InterLorryTransferModal
         isOpen={isTransferModalOpen}
         onClose={() => setIsTransferModalOpen(false)}
