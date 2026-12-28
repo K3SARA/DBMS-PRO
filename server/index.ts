@@ -167,6 +167,14 @@ async function ensureSchemaUpgrades() {
       console.error(`[Schema Upgrade] ${table}.${column} check failed:`, err);
     }
   }
+  // Settings table (Prisma db push makes it on Railway; the desktop database gets it here)
+  try {
+    await prisma.$executeRawUnsafe(isSqlite
+      ? 'CREATE TABLE IF NOT EXISTS "AppSetting" ("key" TEXT NOT NULL PRIMARY KEY, "value" TEXT NOT NULL)'
+      : 'CREATE TABLE IF NOT EXISTS "AppSetting" ("key" TEXT NOT NULL, "value" TEXT NOT NULL, CONSTRAINT "AppSetting_pkey" PRIMARY KEY ("key"))');
+  } catch (err) {
+    console.error('[Schema Upgrade] AppSetting table check failed:', err);
+  }
   for (const [name, table, column] of indexes) {
     try {
       await prisma.$executeRawUnsafe(`CREATE INDEX IF NOT EXISTS "${name}" ON "${table}"("${column}")`);
@@ -211,24 +219,46 @@ const defaultSettings = {
   lowStockThreshold: 10
 };
 
-function getSettings() {
+// Settings live in the database (AppSetting "system"). The old settings.json is only read once, to
+// carry over values saved before this change: it is part of the app files, so it was replaced by the
+// shipped copy on every update or redeploy, and saved company details came back as the old ones.
+function readSettingsFile() {
   try {
     if (fs.existsSync(SETTINGS_FILE)) {
-      const data = fs.readFileSync(SETTINGS_FILE, 'utf-8');
-      return { ...defaultSettings, ...JSON.parse(data) };
+      return { ...defaultSettings, ...JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf-8')) };
     }
   } catch (err) {
     console.error('Error reading settings file:', err);
   }
-  return defaultSettings;
+  return { ...defaultSettings };
 }
 
-function saveSettings(settings: any) {
+let settingsCache: typeof defaultSettings | null = null;
+
+async function getSettings(): Promise<typeof defaultSettings> {
+  if (settingsCache) return settingsCache;
   try {
-    fs.writeFileSync(SETTINGS_FILE, JSON.stringify(settings, null, 2), 'utf-8');
+    const row = await prisma.appSetting.findUnique({ where: { key: 'system' } });
+    if (row) {
+      settingsCache = { ...defaultSettings, ...JSON.parse(row.value) };
+      return settingsCache!;
+    }
+    // First start after the upgrade: keep whatever the old settings file had
+    const seeded = readSettingsFile();
+    await prisma.appSetting.create({ data: { key: 'system', value: JSON.stringify(seeded) } });
+    settingsCache = seeded;
+    return seeded;
   } catch (err) {
-    console.error('Error writing settings file:', err);
+    console.error('Error reading settings from the database:', err);
+    return readSettingsFile();
   }
+}
+
+async function saveSettings(settings: any) {
+  const value = JSON.stringify({ ...defaultSettings, ...settings });
+  // Errors are passed on, so the Settings page says the save failed instead of pretending it worked
+  await prisma.appSetting.upsert({ where: { key: 'system' }, update: { value }, create: { key: 'system', value } });
+  settingsCache = JSON.parse(value);
 }
 
 // Auto-generate unique Employee sequence numbers (EMP-001, EMP-002...)
@@ -772,7 +802,7 @@ app.get('/api/reps/my-targets', async (req: Request, res: Response) => {
 // 1. Export complete system snapshot as JSON
 app.get('/api/backup/export', async (_req: Request, res: Response) => {
   try {
-    const settings = getSettings();
+    const settings = await getSettings();
     const [
       users,
       suppliers,
@@ -902,7 +932,7 @@ app.post('/api/backup/import', async (req: Request, res: Response) => {
 
     // 0. Settings
     if (settings) {
-      saveSettings(settings);
+      await saveSettings(settings);
     }
 
     console.log('[Backup Restore] Purging existing local tables before restoring cloud snapshot...');
@@ -10083,18 +10113,20 @@ app.get('/api/hr/summary', async (_req: Request, res: Response) => {
   }
 });
 
-app.get('/api/settings', (_req: Request, res: Response) => {
-  res.json(getSettings());
+app.get('/api/settings', async (_req: Request, res: Response) => {
+  res.json(await getSettings());
 });
 
-app.put('/api/settings', (req: Request, res: Response) => {
+app.put('/api/settings', async (req: Request, res: Response) => {
   try {
-    const current = getSettings();
-    const updated = { ...current, ...req.body };
-    saveSettings(updated);
-    res.json(updated);
+    const current = await getSettings();
+    const allowed = Object.keys(defaultSettings);
+    const changes = Object.fromEntries(Object.entries(req.body || {}).filter(([k]) => allowed.includes(k)));
+    await saveSettings({ ...current, ...changes });
+    res.json(await getSettings());
   } catch (error: any) {
-    res.status(400).json({ error: error.message });
+    console.error('Error saving settings:', error);
+    res.status(500).json({ error: 'Could not save the settings: ' + (error.message || 'database error') });
   }
 });
 

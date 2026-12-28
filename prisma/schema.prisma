@@ -636,3 +636,10 @@ model LorryTransferItem {
 }
 
 
+
+// Company details and other system settings (one row, key "system", value = JSON). Kept in the
+// database so they survive app updates and redeploys.
+model AppSetting {
+  key   String @id
+  value String
+}
