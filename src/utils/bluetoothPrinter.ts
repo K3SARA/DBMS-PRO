@@ -6,7 +6,7 @@
  * 3. Fallback to System Print Spooler / Android Bluetooth Print Services (RawBT, Bluetooth Print)
  */
 
-import { Order, SystemSettings, LorryLoading } from '../types';
+import { Order, SystemSettings, LorryLoading, CustomerPayment } from '../types';
 import { isNativeAndroid, printEscPosNative } from '../services/nativePrinter';
 
 // Standard 80mm thermal receipt character width (Font A: 44-48 chars, using 46 for crisp full roll fit)
@@ -634,6 +634,113 @@ export async function printBillsSummaryToBluetooth(
   try {
     const summaryBytes = build80mmEscPosBillsSummary(data, settings);
     return await sendEscPosToBluetoothDevice(summaryBytes, onStatusChange);
+  } catch (err: any) {
+    return { success: false, message: err?.message || 'Bluetooth printing failed' };
+  }
+}
+
+export interface CollectionsSummaryData {
+  repName?: string;
+  vehicleNumber?: string;
+  routeName?: string;
+  payments: CustomerPayment[];
+  totals: { total: number; cash: number; cheque: number; bank: number };
+}
+
+/**
+ * Build ESC/POS Byte Buffer for the 80mm Debt Collections Summary Slip
+ */
+export function build80mmEscPosCollectionsSummary(
+  data: CollectionsSummaryData,
+  settings?: SystemSettings | null
+): Uint8Array {
+  const chunks: number[] = [];
+  const addBytes = (bytes: number[]) => {
+    for (const b of bytes) chunks.push(b);
+  };
+  const addLine = (text = '') => {
+    const encoded = encodeText(text);
+    for (let i = 0; i < encoded.length; i++) chunks.push(encoded[i]);
+    addBytes(COMMANDS.LINE_FEED);
+  };
+  const rs = (n: number) => `Rs.${(n || 0).toFixed(2)}`;
+  const methodLabel = (m: string) => (m === 'CHEQUE' ? 'CHQ' : m === 'BANK_TRANSFER' ? 'BANK' : 'CASH');
+
+  addBytes(COMMANDS.INIT);
+  addBytes(COMMANDS.ALIGN_CENTER);
+  addBytes(COMMANDS.DOUBLE_SIZE);
+  addBytes(COMMANDS.BOLD_ON);
+  addLine(settings?.companyName || 'sunbakers Distributors');
+  addBytes(COMMANDS.NORMAL_SIZE);
+  addBytes(COMMANDS.BOLD_OFF);
+  addLine(settings?.address || 'Andiramada, Hiriwadunna');
+  addLine(`Tel: ${settings?.phone || '0717874286 / 0717914437'}`);
+
+  addLine(dividerLine('='));
+  addBytes(COMMANDS.BOLD_ON);
+  addLine('*** DEBT COLLECTIONS SUMMARY ***');
+  addBytes(COMMANDS.BOLD_OFF);
+  addLine(dividerLine('='));
+
+  addBytes(COMMANDS.ALIGN_LEFT);
+  const now = new Date();
+  const timeStr = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  addLine(padTwoColumns(`Date: ${now.toLocaleDateString()} ${timeStr}`, `Receipts: ${data.payments.length}`));
+  addLine(padTwoColumns(`Rep: ${data.repName || 'Sales Rep'}`, `Van: ${data.vehicleNumber || 'Route Lorry'}`));
+  if (data.routeName) addLine(`Route: ${data.routeName}`);
+  addLine(dividerLine('-'));
+
+  addBytes(COMMANDS.BOLD_ON);
+  addBytes(COMMANDS.DOUBLE_HEIGHT);
+  addLine(padTwoColumns('TOTAL COLLECTED:', rs(data.totals.total)));
+  addBytes(COMMANDS.NORMAL_SIZE);
+  addBytes(COMMANDS.BOLD_OFF);
+  addLine(dividerLine('-'));
+  addLine(padTwoColumns('Cash In Hand:', rs(data.totals.cash)));
+  addLine(padTwoColumns('Cheques:', rs(data.totals.cheque)));
+  if (data.totals.bank > 0) addLine(padTwoColumns('Bank Transfers:', rs(data.totals.bank)));
+  addLine(dividerLine('='));
+
+  addBytes(COMMANDS.BOLD_ON);
+  addLine(padTwoColumns('RECEIPT# / TIME', 'AMOUNT'));
+  addLine(padTwoColumns(' CUSTOMER', 'MODE'));
+  addBytes(COMMANDS.BOLD_OFF);
+  addLine(dividerLine('-'));
+
+  if (data.payments.length === 0) {
+    addLine('No collections recorded today.');
+  }
+  data.payments.forEach((p, idx) => {
+    const time = new Date(p.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    addLine(padTwoColumns(`${idx + 1}. ${p.receiptNumber} (${time})`, rs(p.amount)));
+    const cust = (p.customer?.companyName || p.customer?.name || 'Customer').slice(0, 26);
+    const mode = `${methodLabel(p.paymentMethod)}${p.chequeNumber ? ` #${p.chequeNumber}` : ''}`;
+    addLine(padTwoColumns(`   ${cust}`, mode.slice(0, 18)));
+  });
+  addLine(dividerLine('-'));
+
+  addLine('');
+  addLine(padTwoColumns('Rep Signature:', 'Supervisor / Cashier:'));
+  addLine('');
+  addLine(padTwoColumns('____________________', '____________________'));
+  addLine(padTwoColumns(data.repName || 'Sales Rep', 'Store / Cash Office'));
+  addLine('');
+
+  addBytes(COMMANDS.ALIGN_CENTER);
+  addLine('*** END OF COLLECTIONS SUMMARY ***');
+  addLine(dividerLine('.'));
+  addBytes(COMMANDS.PAPER_FEED_5);
+  addBytes(COMMANDS.PARTIAL_CUT);
+  return new Uint8Array(chunks);
+}
+
+export async function printCollectionsSummaryToBluetooth(
+  data: CollectionsSummaryData,
+  settings?: SystemSettings | null,
+  onStatusChange?: (status: string) => void
+): Promise<{ success: boolean; message: string }> {
+  try {
+    return await sendEscPosToBluetoothDevice(build80mmEscPosCollectionsSummary(data, settings), onStatusChange);
   } catch (err: any) {
     return { success: false, message: err?.message || 'Bluetooth printing failed' };
   }

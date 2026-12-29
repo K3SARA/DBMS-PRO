@@ -50,6 +50,7 @@ import { startRepBackgroundTracking } from '../services/backgroundLocation';
 import { useCurrency } from '../context/CurrencyContext';
 import { CustomerModal } from '../components/CustomerModal';
 import { RepBillsSummaryModal } from '../components/RepBillsSummaryModal';
+import { CollectionsSummaryModal } from '../components/CollectionsSummaryModal';
 import { CustomerPaymentModal } from '../components/CustomerPaymentModal';
 import { CustomerReceiptModal } from '../components/CustomerReceiptModal';
 import { RepDirectReturnModal } from '../components/RepDirectReturnModal';
@@ -208,6 +209,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
   const [billsFilter, setBillsFilter] = useState<'ALL' | 'CASH' | 'PARTIAL' | 'CREDIT' | 'CHEQUE'>('ALL');
   const [expandedBillId, setExpandedBillId] = useState<string | null>(null);
   const [showSummaryBillModal, setShowSummaryBillModal] = useState<boolean>(false);
+  const [showCollectionsSummary, setShowCollectionsSummary] = useState<boolean>(false);
 
   // Date Range Filter State for Finished Bills
   const [billsDatePreset, setBillsDatePreset] = useState<BillsDatePreset>('today');
@@ -4809,7 +4811,7 @@ export const RepBilling: React.FC<RepBillingProps> = ({
 
       {/* TODAY'S COLLECTIONS HISTORY MODAL */}
       {showCollectionsModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 animate-in fade-in">
+        <div className={`fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 animate-in fade-in ${showCollectionsSummary ? 'print:hidden' : ''}`}>
           <div className="bg-white rounded-3xl max-w-xl w-full max-h-[92vh] flex flex-col overflow-hidden shadow-2xl border border-slate-100">
             {/* Header */}
             <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between bg-white shrink-0">
@@ -4828,6 +4830,14 @@ export const RepBilling: React.FC<RepBillingProps> = ({
               </div>
 
               <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setShowCollectionsSummary(true)}
+                  className="p-2 text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-xl transition cursor-pointer"
+                  title="Print today's collections summary"
+                >
+                  <Printer className="w-4 h-4" />
+                </button>
                 <button
                   type="button"
                   onClick={() => loadRepCollections()}
@@ -4960,13 +4970,24 @@ export const RepBilling: React.FC<RepBillingProps> = ({
               <span className="text-[11px] text-slate-500 font-medium">
                 {repCollections.length} collections recorded today
               </span>
-              <button
-                type="button"
-                onClick={() => setShowCollectionsModal(false)}
-                className="px-4 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl transition cursor-pointer"
-              >
-                Close
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowCollectionsSummary(true)}
+                  disabled={repCollections.length === 0}
+                  className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white font-bold text-xs rounded-xl transition cursor-pointer flex items-center gap-1.5"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  Print Summary
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowCollectionsModal(false)}
+                  className="px-4 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl transition cursor-pointer"
+                >
+                  Close
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -5018,6 +5039,15 @@ export const RepBilling: React.FC<RepBillingProps> = ({
           setShowReceiptModal(false);
           setRecordedPayment(null);
         }}
+      />
+
+      {/* TODAY'S DEBT COLLECTIONS SUMMARY PRINT (80mm Thermal & Bluetooth) */}
+      <CollectionsSummaryModal
+        isOpen={showCollectionsSummary}
+        onClose={() => setShowCollectionsSummary(false)}
+        payments={repCollections}
+        lorry={selectedLorry}
+        user={user}
       />
 
       {/* REP'S BILLS SUMMARY PRINT MODAL (80mm Thermal & Bluetooth) */}
