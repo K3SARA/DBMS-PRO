@@ -1,4 +1,4 @@
-# Distributor Pro — Offline Distribution Management Desktop Application
+# DBMS Pro — Offline Distribution Management Desktop Application
 
 A high-performance, offline-first Desktop Application engineered for warehouse and distributor operations. Built with an **ultra-minimal, high-contrast, Apple-inspired interface** tailored specifically for non-technical staff.
 

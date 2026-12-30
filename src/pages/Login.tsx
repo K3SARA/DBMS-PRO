@@ -6,11 +6,11 @@ import {
   Eye,
   EyeOff
 } from 'lucide-react';
-import { AuthService } from '../services/api';
+import { AuthService, DEFAULT_CLOUD_API_URL } from '../services/api';
 import { User } from '../types';
 import loginBg from '../assets/login-bg.jpg';
 import jcoLogo from '../assets/jco-logo.png';
-import sunbakersLogo from '../assets/sunbakers-logo.png';
+import dbmsProLogo from '../assets/dbms-pro-logo.png';
 import { SittingSanta } from '../components/SittingSanta';
 
 interface LoginProps {
@@ -79,12 +79,12 @@ export const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
         {/* Seasonal: Santa sitting on the card edge */}
         <SittingSanta width={96} style={{ right: 28 }} />
 
-        {/* sunbakers Distributor Circular Emblem */}
+        {/* DBMS Pro logo */}
         <div className="flex justify-center mb-3">
           <img
-            src={sunbakersLogo}
-            alt="sunbakers Distributor"
-            className="w-24 h-24 sm:w-28 sm:h-28 rounded-full object-contain drop-shadow-md select-none transition-transform hover:scale-105 duration-300"
+            src={dbmsProLogo}
+            alt="DBMS Pro"
+            className="w-32 h-32 sm:w-36 sm:h-36 object-contain select-none transition-transform hover:scale-105 duration-300"
           />
         </div>
 
@@ -92,7 +92,7 @@ export const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
           Log in
         </h1>
         <p className="text-[11px] text-slate-400 text-center mb-6 font-medium tracking-wide">
-          sunbakers Distributor
+          DBMS Pro
         </p>
 
         {/* Error Alert */}
@@ -196,11 +196,11 @@ export const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
                 type="text"
                 value={serverUrlInput}
                 onChange={e => setServerUrlInput(e.target.value)}
-                placeholder="https://sunbakers-production.up.railway.app/api"
+                placeholder={DEFAULT_CLOUD_API_URL}
                 className="w-full bg-white border border-slate-200 rounded px-2.5 py-1.5 text-xs font-mono text-slate-800 focus:outline-none focus:ring-1 focus:ring-blue-500"
               />
               <p className="text-[10px] text-slate-400 leading-tight">
-                Default: <span className="font-mono text-slate-600">https://sunbakers-production.up.railway.app/api</span>
+                Default: <span className="font-mono text-slate-600">{DEFAULT_CLOUD_API_URL}</span>
               </p>
               <div className="flex items-center justify-between pt-1">
                 <button
@@ -241,7 +241,7 @@ export const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
 
       {/* Subtle bottom info */}
       <div className="absolute bottom-4 text-center text-[11px] text-slate-500 font-mono z-10">
-        sunbakers Distributor &bull; Powered by J&amp;co. Software Solutions
+        DBMS Pro &bull; Powered by J&amp;co. Software Solutions
       </div>
     </div>
   );

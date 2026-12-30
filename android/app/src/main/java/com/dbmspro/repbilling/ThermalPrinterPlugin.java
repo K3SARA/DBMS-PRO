@@ -1,4 +1,4 @@
-package com.sunbakers.repbilling;
+package com.dbmspro.repbilling;
 
 import android.Manifest;
 import android.app.AlertDialog;
@@ -367,7 +367,7 @@ public class ThermalPrinterPlugin extends Plugin {
 
     @PluginMethod
     public void printCurrentPage(PluginCall call) {
-        String jobName = call.getString("jobName", "Sun Bakers Document");
+        String jobName = call.getString("jobName", "DBMS Pro Document");
         getActivity().runOnUiThread(() -> {
             try {
                 startSystemPrint(getBridge().getWebView(), jobName);

@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import { ReceiptPrintSettingsModal } from './ReceiptPrintSettingsPanel';
 import { Order, Lorry, User, SystemSettings, Expense } from '../types';
-import sunbakersLogo from '../assets/sunbakers-logo.png';
+import dbmsProLogo from '../assets/dbms-pro-mark.png';
 import { useCurrency } from '../context/CurrencyContext';
 import { SettingsService } from '../services/api';
 import {
@@ -350,14 +350,14 @@ export const RepBillsSummaryModal: React.FC<RepBillsSummaryModalProps> = ({
             <div className="text-center space-y-1 pb-2">
               <div className="flex justify-center mb-1">
                 <img
-                  src={sunbakersLogo}
-                  alt="sunbakers Distributor"
+                  src={dbmsProLogo}
+                  alt="DBMS Pro"
                   className="w-16 h-16 object-contain mx-auto rounded-full border border-slate-200/60 shadow-2xs print:border-none"
                 />
               </div>
 
               <h2 className="text-base sm:text-lg font-black tracking-wider uppercase text-black leading-tight">
-                {companySettings?.companyName || 'sunbakers Distributors'}
+                {companySettings?.companyName || 'DBMS Pro'}
               </h2>
               <p className="text-[11.5px] sm:text-[12px] text-black font-semibold leading-tight">
                 {companySettings?.address || 'Andiramada, Hiriwadunna'}

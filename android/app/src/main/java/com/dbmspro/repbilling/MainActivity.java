@@ -1,4 +1,4 @@
-package com.sunbakers.repbilling;
+package com.dbmspro.repbilling;
 
 import android.os.Bundle;
 import com.getcapacitor.BridgeActivity;

@@ -1,8 +1,8 @@
 import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
-  appId: 'com.sunbakers.repbilling',
-  appName: 'Sun Bakers Rep Billing',
+  appId: 'com.dbmspro.repbilling',
+  appName: 'DBMS Pro Rep Billing',
   webDir: 'dist'
 };
 

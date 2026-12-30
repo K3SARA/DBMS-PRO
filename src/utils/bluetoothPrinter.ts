@@ -107,7 +107,7 @@ export function build80mmEscPosReceipt(order: Order, settings?: SystemSettings |
   addBytes(COMMANDS.ALIGN_CENTER);
   addBytes(COMMANDS.DOUBLE_SIZE);
   addBytes(COMMANDS.BOLD_ON);
-  addLine(settings?.companyName || 'sunbakers Distributors');
+  addLine(settings?.companyName || 'DBMS Pro');
   addBytes(COMMANDS.NORMAL_SIZE);
   addBytes(COMMANDS.BOLD_OFF);
 
@@ -349,7 +349,7 @@ export function build80mmEscPosBillsSummary(
   addBytes(COMMANDS.ALIGN_CENTER);
   addBytes(COMMANDS.DOUBLE_SIZE);
   addBytes(COMMANDS.BOLD_ON);
-  addLine(settings?.companyName || 'sunbakers Distributors');
+  addLine(settings?.companyName || 'DBMS Pro');
   addBytes(COMMANDS.NORMAL_SIZE);
   addBytes(COMMANDS.BOLD_OFF);
 
@@ -670,7 +670,7 @@ export function build80mmEscPosCollectionsSummary(
   addBytes(COMMANDS.ALIGN_CENTER);
   addBytes(COMMANDS.DOUBLE_SIZE);
   addBytes(COMMANDS.BOLD_ON);
-  addLine(settings?.companyName || 'sunbakers Distributors');
+  addLine(settings?.companyName || 'DBMS Pro');
   addBytes(COMMANDS.NORMAL_SIZE);
   addBytes(COMMANDS.BOLD_OFF);
   addLine(settings?.address || 'Andiramada, Hiriwadunna');
@@ -778,7 +778,7 @@ export function build80mmEscPosLorryLoading(
   addBytes(COMMANDS.ALIGN_CENTER);
   addBytes(COMMANDS.DOUBLE_SIZE);
   addBytes(COMMANDS.BOLD_ON);
-  addLine(settings?.companyName || 'sunbakers Distributors');
+  addLine(settings?.companyName || 'DBMS Pro');
   addBytes(COMMANDS.NORMAL_SIZE);
   addBytes(COMMANDS.BOLD_OFF);
 
@@ -870,7 +870,7 @@ export function build80mmEscPosLorryLoading(
   // 7. Footer
   addBytes(COMMANDS.ALIGN_CENTER);
   addLine('*** VERIFIED FOR MORNING ROUTE ***');
-  addLine('sunbakers Distributors Management');
+  addLine('DBMS Pro');
   addLine(dividerLine('.'));
 
   // 8. Feed & Cut

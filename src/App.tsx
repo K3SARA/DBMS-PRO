@@ -33,7 +33,7 @@ import { CurrencyProvider, useCurrency, CURRENCIES } from './context/CurrencyCon
 import { Order, User } from './types';
 import { stopRepBackgroundTracking } from './services/backgroundLocation';
 import { OrderService } from './services/api';
-import sunbakersLogo from './assets/sunbakers-logo.png';
+import dbmsProLogo from './assets/dbms-pro-mark.png';
 import { useIdleLogout, isSessionExpired, markActivity, clearActivity } from './hooks/useIdleLogout';
 
 export const AppContent: React.FC = () => {
@@ -186,12 +186,12 @@ export const AppContent: React.FC = () => {
             </button>
             <div className="flex items-center gap-2.5">
               <img
-                src={sunbakersLogo}
-                alt="sunbakers Distributor"
+                src={dbmsProLogo}
+                alt="DBMS Pro"
                 className="w-8 h-8 rounded-full object-contain border border-slate-200/80 shadow-2xs"
               />
               <span className="font-bold text-slate-900 text-base tracking-tight">
-                sunbakers Distributor
+                DBMS Pro
               </span>
             </div>
           </div>

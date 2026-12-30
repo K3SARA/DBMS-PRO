@@ -207,7 +207,7 @@ app.get('/api/health', (_req, res) => {
 const SETTINGS_FILE = path.join(__dirname, '../settings.json');
 
 const defaultSettings = {
-  companyName: 'SunBakers Distributors',
+  companyName: 'DBMS Pro',
   tagline: 'Fast Reliable Delivery',
   phone: '0717874286 / 0717914437',
   email: 'distribution@example.com',
@@ -845,7 +845,7 @@ app.get('/api/backup/export', async (_req: Request, res: Response) => {
 
     const backupPayload = {
       version: '1.0.0',
-      system: 'Distributor Pro Enterprise',
+      system: 'DBMS Pro Enterprise',
       exportedAt: new Date().toISOString(),
       counts: {
         users: users.length,
