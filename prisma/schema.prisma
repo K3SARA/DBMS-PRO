@@ -643,3 +643,39 @@ model AppSetting {
   key   String @id
   value String
 }
+
+// --------------------------------------------------------
+// 13. BALANCE SHEET (FIGURES THE REST OF THE APP DOES NOT RECORD)
+// --------------------------------------------------------
+// Counted cash and bank balances, assets, loans, owner's money and other debts. See server/balanceSheet.ts
+model AccountEntry {
+  id           String    @id @default(uuid())
+  type         String    // BALANCE, TRANSFER, ASSET, LOAN, CAPITAL, DRAWINGS, OTHER_ASSET, OTHER_LIABILITY, EPF_PAID, ALLOWANCE, SETTLE
+  name         String
+  category     String?   // e.g. VEHICLE for an asset, TAX for another debt
+  amount       Float
+  date         DateTime
+  account      String    @default("NONE") // CASH, BANK or NONE (no money moved through the business)
+  parentId     String?   // SETTLE: the loan, debt or asset this repays, collects or sells
+  dueDate      DateTime? // Final payment date of a loan or debt
+  lifeYears    Float?    // Asset: years of use (empty = does not lose value, e.g. land)
+  residualValue Float    @default(0) // Asset: value left at the end of its use
+  notes        String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@index([parentId])
+}
+
+// Payments to suppliers on their open balance (payments made on receiving goods are on the PurchaseOrder)
+model SupplierPayment {
+  id            String   @id @default(uuid())
+  supplierId    String
+  supplierName  String
+  amount        Float
+  paymentMethod String   @default("BANK_TRANSFER") // CASH, BANK_TRANSFER, CHEQUE
+  notes         String?
+  date          DateTime @default(now())
+
+  @@index([supplierId])
+}

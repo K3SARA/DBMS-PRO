@@ -19,6 +19,8 @@ export interface PrintTable {
   title?: string;
   columns: PrintColumn[];
   rows: PrintCell[][];
+  /** Look of each row, by row number: section heading, subtotal or main total */
+  rowStyles?: (null | 'heading' | 'subtotal' | 'grand')[];
   /** Totals row, aligned with columns */
   footer?: PrintCell[];
   /** Text shown when there are no rows */
@@ -38,6 +40,8 @@ export interface PrintReport {
   summary?: PrintSummaryItem[];
   tables: PrintTable[];
   orientation?: 'portrait' | 'landscape';
+  /** Signature lines at the end, e.g. "Prepared by" */
+  signatures?: string[];
   /** Filename-friendly job name */
   jobName?: string;
 }
@@ -74,8 +78,8 @@ function renderTable(t: PrintTable): string {
   const body = t.rows.length
     ? t.rows
         .map(
-          (r) =>
-            `<tr>${r.map((cell, i) => `<td style="text-align:${align(i)}">${escapeHtml(cell)}</td>`).join('')}</tr>`
+          (r, n) =>
+            `<tr class="${t.rowStyles?.[n] || ''}">${r.map((cell, i) => `<td style="text-align:${align(i)}">${escapeHtml(cell)}</td>`).join('')}</tr>`
         )
         .join('')
     : `<tr><td colspan="${t.columns.length}" class="empty">${escapeHtml(t.emptyText || 'No records for this period.')}</td></tr>`;
@@ -131,8 +135,13 @@ export async function buildReportHtml(report: PrintReport): Promise<string> {
   th { border-top: 1.5px solid #000; border-bottom: 1.5px solid #000; padding: 4px; font-weight: 800; font-size: 10px; }
   td { border-bottom: 1px solid #bbb; padding: 3px 4px; vertical-align: top; }
   tfoot td { border-top: 1.5px solid #000; border-bottom: 1.5px solid #000; font-weight: 800; }
+  tr.heading td { border-bottom: 0; padding-top: 12px; font-weight: 800; }
+  tr.subtotal td { border-top: 1px solid #000; border-bottom: 0; font-weight: 700; }
+  tr.grand td { border-top: 1.5px solid #000; border-bottom: 3px double #000; font-weight: 800; font-size: 12px; padding: 5px 4px; }
   td.empty { text-align: center; padding: 10px; font-style: italic; }
   .note { font-size: 9px; margin: 4px 0 0; }
+  .signatures { display: flex; gap: 40px; margin-top: 50px; page-break-inside: avoid; }
+  .signatures div { flex: 1; border-top: 1px solid #000; padding-top: 4px; font-size: 10px; }
   footer { margin-top: 14px; font-size: 9px; text-align: right; }
 </style>
 </head>
@@ -145,6 +154,7 @@ export async function buildReportHtml(report: PrintReport): Promise<string> {
   </header>
   ${summary}
   ${report.tables.map(renderTable).join('')}
+  ${report.signatures?.length ? `<div class="signatures">${report.signatures.map((s) => `<div>${escapeHtml(s)}</div>`).join('')}</div>` : ''}
   <footer>— End of report —</footer>
 </body>
 </html>`;

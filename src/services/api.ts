@@ -38,7 +38,9 @@ import {
   PaymentsReceivedReport,
   DailyEntryData,
   DailyTotalRow,
-  OfficeOverview
+  OfficeOverview,
+  AccountEntry,
+  BalanceSheetData
 } from '../types';
 
 // Dynamic API URL:
@@ -404,6 +406,17 @@ export const SettingsService = {
     api.get<SystemSettings>('/settings').then(r => r.data),
   update: (data: Partial<SystemSettings>) =>
     api.put<SystemSettings>('/settings', data).then(r => r.data)
+};
+
+export const BalanceSheetService = {
+  get: (date: string, compare?: string) =>
+    api.get<BalanceSheetData>('/balance-sheet', { params: { date, compare } }).then(r => r.data),
+  getEntries: () =>
+    api.get<AccountEntry[]>('/balance-sheet/entries').then(r => r.data),
+  saveEntry: (data: Record<string, unknown>, id?: string) =>
+    (id ? api.put<AccountEntry>(`/balance-sheet/entries/${id}`, data) : api.post<AccountEntry>('/balance-sheet/entries', data)).then(r => r.data),
+  deleteEntry: (id: string) =>
+    api.delete(`/balance-sheet/entries/${id}`).then(r => r.data)
 };
 
 export const SupplierService = {

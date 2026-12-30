@@ -21,6 +21,7 @@ import { LorrySettlement } from './pages/LorrySettlement';
 import { Customers } from './pages/Customers';
 import { Reports } from './pages/Reports';
 import { ProfitAndLoss } from './pages/ProfitAndLoss';
+import { BalanceSheet } from './pages/BalanceSheet';
 import { FreeIssues } from './pages/FreeIssues';
 import { Suppliers } from './pages/Suppliers';
 import { Expenses } from './pages/Expenses';
@@ -355,6 +356,10 @@ export const AppContent: React.FC = () => {
 
           <div className={currentTab === 'pnl' ? '' : 'hidden'}>
             <ProfitAndLoss isActive={currentTab === 'pnl'} />
+          </div>
+
+          <div className={currentTab === 'balance-sheet' ? '' : 'hidden'}>
+            <BalanceSheet isActive={currentTab === 'balance-sheet'} onNavigate={setCurrentTab} />
           </div>
 
           <div className={currentTab === 'free-issues' ? '' : 'hidden'}>

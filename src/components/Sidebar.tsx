@@ -13,6 +13,7 @@ import {
   Database,
   Coins,
   Settings as SettingsIcon,
+  Scale,
   TrendingUp,
   TrendingDown,
   Building2,
@@ -91,6 +92,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       title: 'Business',
       items: [
         { id: 'reports', label: 'Reports', icon: BarChart3 },
+        { id: 'balance-sheet', label: 'Balance Sheet', icon: Scale },
         { id: 'settings', label: 'Settings', icon: SettingsIcon }
       ]
     }
@@ -124,6 +126,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         { id: 'cheques', label: 'Cheque Management', icon: CreditCard, badge: 'PDC', badgeTone: 'inward' },
         { id: 'expenses', label: 'Expenses & Opex', icon: TrendingDown, badge: 'Outflow', badgeTone: 'expense' },
         { id: 'pnl', label: 'Profit & Loss', icon: TrendingUp, badge: 'P&L', badgeTone: 'pnl' },
+        { id: 'balance-sheet', label: 'Balance Sheet', icon: Scale },
         { id: 'free-issues', label: 'Billed Free Issues', icon: Gift, badge: 'Promo', badgeTone: 'pnl' },
         { id: 'reports', label: 'Reports & Audit', icon: BarChart3 },
         { id: 'settings', label: 'Fleet & Settings', icon: SettingsIcon }

@@ -485,6 +485,61 @@ export interface SystemSettings {
   lowStockThreshold: number;
   /** Office-only menu (no lorries, rep tools, manufacturing or HR) */
   simpleMode?: boolean;
+  /** First month of the financial year, 1-12 */
+  financialYearStartMonth?: number;
+}
+
+export type AccountEntryType =
+  'BALANCE' | 'TRANSFER' | 'ASSET' | 'LOAN' | 'CAPITAL' | 'DRAWINGS' | 'OTHER_ASSET' | 'OTHER_LIABILITY' | 'EPF_PAID' | 'ALLOWANCE' | 'SETTLE';
+
+/** A figure typed for the balance sheet, which the rest of the app does not record */
+export interface AccountEntry {
+  id: string;
+  type: AccountEntryType;
+  name: string;
+  category?: string | null;
+  amount: number;
+  date: string;
+  account: 'CASH' | 'BANK' | 'NONE';
+  parentId?: string | null;
+  dueDate?: string | null;
+  lifeYears?: number | null;
+  residualValue: number;
+  notes?: string | null;
+}
+
+export interface BalanceSheetLine {
+  key: string;
+  section: 'currentAssets' | 'fixedAssets' | 'currentLiabilities' | 'longTermLiabilities' | 'equity';
+  label: string;
+  amount: number;
+  previous: number | null;
+  details: { label: string; amount: number }[];
+  note?: string;
+}
+
+export interface BalanceSheetTotals {
+  currentAssets: number;
+  fixedAssets: number;
+  assets: number;
+  currentLiabilities: number;
+  longTermLiabilities: number;
+  liabilities: number;
+  equity: number;
+}
+
+export interface BalanceSheetData {
+  date: string;
+  compareDate: string | null;
+  yearStart: string;
+  yearStartMonth: number;
+  lines: BalanceSheetLine[];
+  totals: BalanceSheetTotals;
+  previousTotals: BalanceSheetTotals | null;
+  assets: { id: string; name: string; category: string; date: string; cost: number; depreciation: number; value: number }[];
+  damagedAtCost: number;
+  missing: { cash: boolean; bank: boolean };
+  cashNegative: boolean;
 }
 
 export interface DailyTotalRow {

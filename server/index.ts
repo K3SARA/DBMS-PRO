@@ -7,6 +7,7 @@ import { prisma } from './prisma';
 import { registerAssistantRoutes } from './assistant';
 import { protectApi, authUser, hashPassword, isPasswordHash, unusablePassword, secureStoredPasswords, firstAdminPassword, isLastAdmin } from './auth';
 import { registerDailyEntryRoutes, isDailyCashBill, clearDailyEntryTotals } from './dailyEntry';
+import { registerBalanceSheetRoutes } from './balanceSheet';
 
 // The business runs on Sri Lanka time. Hosted servers (Railway) run on UTC, which put "today",
 // "this month" and day-by-day report rows 5h30m out. Pin the clock unless TZ is set explicitly.
@@ -144,7 +145,9 @@ async function ensureSchemaUpgrades() {
   const indexes: Array<[string, string, string]> = [
     ['Order_repId_idx', 'Order', 'repId'],
     ['OrderReturn_attributedRepId_idx', 'OrderReturn', 'attributedRepId'],
-    ['Order_clientRef_idx', 'Order', 'clientRef']
+    ['Order_clientRef_idx', 'Order', 'clientRef'],
+    ['AccountEntry_parentId_idx', 'AccountEntry', 'parentId'],
+    ['SupplierPayment_supplierId_idx', 'SupplierPayment', 'supplierId']
   ];
   // Decimal stock columns (Float) need no change on SQLite: its integer columns also store decimals.
   // On PostgreSQL, turn any quantity column still typed integer into double precision.
@@ -188,6 +191,21 @@ async function ensureSchemaUpgrades() {
       : 'CREATE TABLE IF NOT EXISTS "AppSetting" ("key" TEXT NOT NULL, "value" TEXT NOT NULL, CONSTRAINT "AppSetting_pkey" PRIMARY KEY ("key"))');
   } catch (err) {
     console.error('[Schema Upgrade] AppSetting table check failed:', err);
+  }
+  // Balance sheet tables, also for databases that are never re-pushed
+  const [real, time] = isSqlite ? ['REAL', 'DATETIME'] : ['DOUBLE PRECISION', 'TIMESTAMP(3)'];
+  for (const [table, body] of [
+    ['AccountEntry', `"type" TEXT NOT NULL, "name" TEXT NOT NULL, "category" TEXT, "amount" ${real} NOT NULL, "date" ${time} NOT NULL,
+      "account" TEXT NOT NULL DEFAULT 'NONE', "parentId" TEXT, "dueDate" ${time}, "lifeYears" ${real}, "residualValue" ${real} NOT NULL DEFAULT 0,
+      "notes" TEXT, "createdAt" ${time} NOT NULL DEFAULT CURRENT_TIMESTAMP, "updatedAt" ${time} NOT NULL`],
+    ['SupplierPayment', `"supplierId" TEXT NOT NULL, "supplierName" TEXT NOT NULL, "amount" ${real} NOT NULL,
+      "paymentMethod" TEXT NOT NULL DEFAULT 'BANK_TRANSFER', "notes" TEXT, "date" ${time} NOT NULL DEFAULT CURRENT_TIMESTAMP`]
+  ]) {
+    try {
+      await prisma.$executeRawUnsafe(`CREATE TABLE IF NOT EXISTS "${table}" ("id" TEXT NOT NULL, ${body}, CONSTRAINT "${table}_pkey" PRIMARY KEY ("id"))`);
+    } catch (err) {
+      console.error(`[Schema Upgrade] ${table} table check failed:`, err);
+    }
   }
   for (const [name, table, column] of indexes) {
     try {
@@ -233,7 +251,9 @@ const defaultSettings = {
   defaultCreditLimit: 50000,
   lowStockThreshold: 10,
   // Office-only menu: hides lorries, rep tools, manufacturing and HR (nothing is deleted)
-  simpleMode: true
+  simpleMode: true,
+  // First month of the financial year on the balance sheet (4 = April)
+  financialYearStartMonth: 4
 };
 
 // Settings live in the database (AppSetting "system"). The old settings.json is only read once, to
@@ -792,7 +812,12 @@ app.get('/api/backup/export', async (_req: Request, res: Response) => {
       employees,
       attendances,
       salaryAdvances,
-      payrolls
+      payrolls,
+      purchaseOrders,
+      supplierPayments,
+      stockMovements,
+      accountEntries,
+      dailyCashTotals
     ] = await Promise.all([
       prisma.user.findMany(),
       prisma.supplier.findMany(),
@@ -811,7 +836,12 @@ app.get('/api/backup/export', async (_req: Request, res: Response) => {
       prisma.employee.findMany(),
       prisma.attendance.findMany(),
       prisma.salaryAdvance.findMany(),
-      prisma.payroll.findMany()
+      prisma.payroll.findMany(),
+      prisma.purchaseOrder.findMany({ include: { items: true } }),
+      prisma.supplierPayment.findMany(),
+      prisma.stockMovement.findMany(),
+      prisma.accountEntry.findMany(),
+      prisma.appSetting.findMany({ where: { key: { startsWith: 'daily-cash:' } } })
     ]);
 
     const backupPayload = {
@@ -857,7 +887,12 @@ app.get('/api/backup/export', async (_req: Request, res: Response) => {
         employees,
         attendances,
         salaryAdvances,
-        payrolls
+        payrolls,
+        purchaseOrders,
+        supplierPayments,
+        stockMovements,
+        accountEntries,
+        dailyCashTotals
       }
     };
 
@@ -899,7 +934,12 @@ app.post('/api/backup/import', async (req: Request, res: Response) => {
       employees = [],
       attendances = [],
       salaryAdvances = [],
-      payrolls = []
+      payrolls = [],
+      purchaseOrders = [],
+      supplierPayments = [],
+      stockMovements = [],
+      accountEntries = [],
+      dailyCashTotals = []
     } = data;
 
     const restoringAdmin = await prisma.user.findUniqueOrThrow({ where: { id: authUser(req).id } });
@@ -912,6 +952,8 @@ app.post('/api/backup/import', async (req: Request, res: Response) => {
     console.log('[Backup Restore] Purging existing local tables before restoring cloud snapshot...');
     // Clean existing tables in reverse foreign-key dependency order to prevent duplicate code collisions
     await clearDailyEntryTotals();
+    await prisma.accountEntry.deleteMany();
+    await prisma.supplierPayment.deleteMany();
     await prisma.billPaymentAllocation.deleteMany();
     await prisma.customerPayment.deleteMany();
     await prisma.orderReturn.deleteMany();
@@ -1116,7 +1158,8 @@ app.post('/api/backup/import', async (req: Request, res: Response) => {
             id: ls.id,
             lorryId: ls.lorryId,
             productId: ls.productId,
-            quantity: Number(ls.quantity) || 0
+            quantity: Number(ls.quantity) || 0,
+            freeQuantity: Number(ls.freeQuantity) || 0
           }
         });
       }
@@ -1235,7 +1278,13 @@ app.post('/api/backup/import', async (req: Request, res: Response) => {
         data: {
           id: ord.id,
           orderNumber: onum,
+          clientRef: ord.clientRef || null,
           paperBillNumber: ord.paperBillNumber || null,
+          repId: ord.repId || null,
+          returnAmount: Number(ord.returnAmount) || 0,
+          chequeNumber: ord.chequeNumber || null,
+          bankName: ord.bankName || null,
+          chequeDate: ord.chequeDate ? new Date(ord.chequeDate) : null,
           customerId,
           lorryId,
           routeId,
@@ -1264,7 +1313,7 @@ app.post('/api/backup/import', async (req: Request, res: Response) => {
                 orderId: ord.id,
                 productId: it.productId,
                 unitPrice: Number(it.unitPrice) || 0,
-                quantity: Number(it.quantity) || 1,
+                quantity: Number(it.quantity) || 0,
                 freeQuantity: Number(it.freeQuantity) || 0,
                 lineTotal: Number(it.lineTotal) || 0
               }
@@ -1285,7 +1334,11 @@ app.post('/api/backup/import', async (req: Request, res: Response) => {
                 unitPrice: Number(ret.unitPrice) || 0,
                 total: Number(ret.total) || 0,
                 returnType: ret.returnType || 'DAMAGE',
-                reason: ret.reason || null
+                reason: ret.reason || null,
+                sourceOrderId: ret.sourceOrderId || null,
+                attributedLorryId: ret.attributedLorryId || null,
+                attributedRepId: ret.attributedRepId || null,
+                createdAt: ret.createdAt ? new Date(ret.createdAt) : new Date()
               }
             });
           }
@@ -1573,7 +1626,7 @@ app.post('/api/backup/import', async (req: Request, res: Response) => {
             reason: adv.reason || null,
             paymentMethod: adv.paymentMethod || 'CASH',
             status: adv.status || 'PENDING',
-            payrollId: adv.payrollId || null,
+            payrollId: null, // linked below, once the payslips exist
             notes: adv.notes || null
           }
         });
@@ -1620,11 +1673,27 @@ app.post('/api/backup/import', async (req: Request, res: Response) => {
             paymentMethod: pay.paymentMethod || 'CASH',
             paidAt: pay.paidAt ? new Date(pay.paidAt) : null,
             expenseId: pay.expenseId || null,
-            notes: pay.notes || null
+            notes: pay.notes || null,
+            createdAt: pay.createdAt ? new Date(pay.createdAt) : new Date()
           }
+        });
+        await prisma.salaryAdvance.updateMany({
+          where: { id: { in: salaryAdvances.filter((a: any) => a.payrollId === pay.id).map((a: any) => a.id) } },
+          data: { payrollId: pay.id }
         });
       }
     }
+
+    // 19. Purchases, supplier payments, stock history and balance sheet entries (not in older backups)
+    const purchases = purchaseOrders.filter((p: any) => validSupplierIds.has(p.supplierId));
+    await prisma.purchaseOrder.createMany({ data: purchases.map(({ items, ...p }: any) => p) });
+    await prisma.purchaseOrderItem.createMany({
+      data: purchases.flatMap((p: any) => p.items || []).filter((i: any) => validProductIds.has(i.productId))
+    });
+    await prisma.supplierPayment.createMany({ data: supplierPayments });
+    await prisma.stockMovement.createMany({ data: stockMovements.filter((m: any) => validProductIds.has(m.productId)) });
+    await prisma.accountEntry.createMany({ data: accountEntries });
+    await prisma.appSetting.createMany({ data: dailyCashTotals.filter((s: any) => String(s.key).startsWith('daily-cash:')) });
 
     console.log('[Backup Restore] Snapshot restored successfully!');
 
@@ -1662,6 +1731,8 @@ app.post('/api/database/wipe-all', async (req: Request, res: Response) => {
     // The admin who wipes the data keeps their login
     const admin = await prisma.user.findUniqueOrThrow({ where: { id: authUser(req).id } });
     await clearDailyEntryTotals();
+    await prisma.accountEntry.deleteMany();
+    await prisma.supplierPayment.deleteMany();
     await prisma.billPaymentAllocation.deleteMany();
     await prisma.customerPayment.deleteMany();
     await prisma.orderReturn.deleteMany();
@@ -2225,7 +2296,7 @@ app.put('/api/suppliers/:id', async (req: Request, res: Response) => {
 app.post('/api/suppliers/:id/payments', async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
-    const { amount } = req.body;
+    const { amount, paymentMethod, notes } = req.body;
     const payAmount = parseFloat(amount);
 
     if (isNaN(payAmount) || payAmount <= 0) {
@@ -2233,12 +2304,23 @@ app.post('/api/suppliers/:id/payments', async (req: Request, res: Response) => {
     }
 
     const supplier = await prisma.supplier.findUniqueOrThrow({ where: { id } });
-    const updated = await prisma.supplier.update({
-      where: { id },
-      data: {
-        outstandingBalance: { decrement: payAmount }
-      }
-    });
+    const [updated] = await prisma.$transaction([
+      prisma.supplier.update({
+        where: { id },
+        data: {
+          outstandingBalance: { decrement: payAmount }
+        }
+      }),
+      prisma.supplierPayment.create({
+        data: {
+          supplierId: id,
+          supplierName: supplier.name,
+          amount: payAmount,
+          paymentMethod: ['CASH', 'CHEQUE'].includes(paymentMethod) ? paymentMethod : 'BANK_TRANSFER',
+          notes: String(notes || '').trim() || null
+        }
+      })
+    ]);
 
     res.json({
       message: `Payment of ${payAmount} recorded for ${supplier.name}.`,
@@ -10185,6 +10267,7 @@ app.get('/api/rep-locations', async (_req: Request, res: Response) => {
 
 // In-app assistant (admins only), built in: no AI service or API key
 registerDailyEntryRoutes(app, { parseQty, roundQty, roundMoney, localYmd, assertQtyAllowed, withBillingSplit, isBillTimeCheque });
+registerBalanceSheetRoutes(app, { roundMoney, localYmd, splitBillAtBilling, isBillTimeCheque, computeProfitAndLoss, getSettings });
 registerAssistantRoutes(app, { prisma, localYmd, splitBillAtBilling, computeLoadingTotals, isBillTimeCheque, textMatch, computeProfitAndLoss, settlementSummary });
 
 // ========================================================
