@@ -9,6 +9,7 @@
  * are picked out of the question. Spelling mistakes, short forms and common Singlish words are understood,
  * and several questions can be asked in one message. Anything else gets "I don't understand" with ideas.
  */
+import { authUser } from './auth';
 import type { Express, Request, Response } from 'express';
 
 export interface AssistantDeps {
@@ -1308,11 +1309,8 @@ export function registerAssistantRoutes(app: Express, deps: AssistantDeps) {
   const assistant = createAssistant(deps);
 
   app.post('/api/assistant/chat', async (req: Request, res: Response) => {
-    const { userId, messages } = req.body || {};
-    const user = typeof userId === 'string' && userId
-      ? await deps.prisma.user.findUnique({ where: { id: userId }, select: { role: true, status: true } })
-      : null;
-    if (!user || user.role !== 'ADMIN' || user.status !== 'ACTIVE') {
+    const { messages } = req.body || {};
+    if (authUser(req).role !== 'ADMIN') {
       return res.status(403).json({ error: 'The assistant is available to admins only.' });
     }
     const asked = (Array.isArray(messages) ? messages : [])

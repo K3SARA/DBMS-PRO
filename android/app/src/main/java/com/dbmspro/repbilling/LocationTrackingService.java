@@ -43,6 +43,7 @@ public class LocationTrackingService extends Service implements LocationListener
     public static final String KEY_USER_ID = "user_id";
     public static final String KEY_LORRY_ID = "lorry_id";
     public static final String KEY_API_URL = "api_url";
+    public static final String KEY_TOKEN = "auth_token";
     public static final String KEY_PENDING_JSON = "pending_location_json";
 
     private static final String CHANNEL_ID = "dbms_pro_live_tracking";
@@ -79,6 +80,7 @@ public class LocationTrackingService extends Service implements LocationListener
                 .putString(KEY_USER_ID, intent.getStringExtra(KEY_USER_ID))
                 .putString(KEY_LORRY_ID, intent.getStringExtra(KEY_LORRY_ID))
                 .putString(KEY_API_URL, intent.getStringExtra(KEY_API_URL))
+                .putString(KEY_TOKEN, intent.getStringExtra(KEY_TOKEN))
                 .apply();
         }
 
@@ -167,6 +169,7 @@ public class LocationTrackingService extends Service implements LocationListener
         String userId = prefs.getString(KEY_USER_ID, null);
         String lorryId = prefs.getString(KEY_LORRY_ID, null);
         String apiUrl = prefs.getString(KEY_API_URL, null);
+        String token = prefs.getString(KEY_TOKEN, "");
 
         if (userId == null || userId.isEmpty() || apiUrl == null || apiUrl.isEmpty()) {
             return;
@@ -191,7 +194,7 @@ public class LocationTrackingService extends Service implements LocationListener
                 body.put("recordedAt", iso.format(new Date(location.getTime())));
 
                 String jsonStr = body.toString();
-                if (!postJson(endpoint, jsonStr)) {
+                if (!postJson(endpoint, jsonStr, token)) {
                     prefs.edit().putString(KEY_PENDING_JSON, jsonStr).apply();
                 } else {
                     // Flush any previously cached location if needed
@@ -201,7 +204,7 @@ public class LocationTrackingService extends Service implements LocationListener
         });
     }
 
-    private boolean postJson(String endpoint, String jsonBody) {
+    private boolean postJson(String endpoint, String jsonBody, String token) {
         HttpURLConnection conn = null;
         try {
             URL url = new URL(endpoint);
@@ -211,6 +214,7 @@ public class LocationTrackingService extends Service implements LocationListener
             conn.setReadTimeout(8000);
             conn.setDoOutput(true);
             conn.setRequestProperty("Content-Type", "application/json");
+            conn.setRequestProperty("Authorization", "Bearer " + token);
             byte[] input = jsonBody.getBytes(StandardCharsets.UTF_8);
             try (OutputStream os = conn.getOutputStream()) {
                 os.write(input, 0, input.length);

@@ -6,11 +6,12 @@ import {
   Eye,
   EyeOff
 } from 'lucide-react';
-import { AuthService, DEFAULT_CLOUD_API_URL } from '../services/api';
+import { AuthService, DEFAULT_CLOUD_API_URL, setAuthToken } from '../services/api';
 import { User } from '../types';
 import loginBg from '../assets/login-bg.jpg';
 import jcoLogo from '../assets/jco-logo.png';
 import dbmsProLogo from '../assets/dbms-pro-logo.png';
+import { ChangePasswordForm } from '../components/ChangePasswordForm';
 import { SittingSanta } from '../components/SittingSanta';
 
 interface LoginProps {
@@ -28,6 +29,14 @@ export const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
   const [serverUrlInput, setServerUrlInput] = useState(() => localStorage.getItem('distributor_custom_api_url') || '');
   const [serverSavedNotice, setServerSavedNotice] = useState(false);
 
+  const [pendingLogin, setPendingLogin] = useState<{ user: User; token: string } | null>(null);
+
+  const finishLogin = (user: User, token: string) => {
+    setAuthToken(token);
+    localStorage.setItem('distributor_auth_user', JSON.stringify(user));
+    onLoginSuccess(user);
+  };
+
   const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!username.trim() || !password.trim()) {
@@ -44,9 +53,12 @@ export const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
         password: password.trim()
       });
 
-      const user = response.user;
-      localStorage.setItem('distributor_auth_user', JSON.stringify(user));
-      onLoginSuccess(user);
+      if (response.mustChangePassword) {
+        // Not logged in yet: the server only accepts the password change with this token
+        setPendingLogin({ user: response.user, token: response.token });
+        return;
+      }
+      finishLogin(response.user, response.token);
     } catch (err: any) {
       console.error('Login failure:', err);
       setErrorMessage(
@@ -89,7 +101,7 @@ export const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
         </div>
 
         <h1 className="text-2xl sm:text-[26px] font-bold tracking-tight text-slate-900 text-center mb-1">
-          Log in
+          {pendingLogin ? 'New password' : 'Log in'}
         </h1>
         <p className="text-[11px] text-slate-400 text-center mb-6 font-medium tracking-wide">
           DBMS Pro
@@ -103,6 +115,19 @@ export const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
           </div>
         )}
 
+        {pendingLogin ? (
+          <div className="space-y-4">
+            <p className="text-sm text-slate-700">
+              You logged in with the default password, which anyone can look up. Choose your own password to continue.
+            </p>
+            <ChangePasswordForm
+              currentPassword={password.trim()}
+              token={pendingLogin.token}
+              submitLabel="Save and continue"
+              onChanged={(token) => finishLogin(pendingLogin.user, token)}
+            />
+          </div>
+        ) : (
         <form onSubmit={handleLoginSubmit} className="space-y-4">
           {/* Username */}
           <div className="relative">
@@ -237,6 +262,7 @@ export const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
 
           {/* Quick Demo Credentials Drawer removed for security */}
         </form>
+        )}
       </div>
 
       {/* Subtle bottom info */}

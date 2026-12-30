@@ -102,6 +102,7 @@ public class BackgroundLocationPlugin extends Plugin {
         intent.putExtra(LocationTrackingService.KEY_USER_ID, userId);
         intent.putExtra(LocationTrackingService.KEY_LORRY_ID, lorryId);
         intent.putExtra(LocationTrackingService.KEY_API_URL, apiUrl);
+        intent.putExtra(LocationTrackingService.KEY_TOKEN, call.getString("token", ""));
         ContextCompat.startForegroundService(ctx, intent);
 
         JSObject ret = new JSObject();
@@ -113,7 +114,7 @@ public class BackgroundLocationPlugin extends Plugin {
     public void stop(PluginCall call) {
         Context ctx = getContext();
         SharedPreferences prefs = ctx.getSharedPreferences(LocationTrackingService.PREFS_NAME, Context.MODE_PRIVATE);
-        prefs.edit().putBoolean(LocationTrackingService.KEY_ENABLED, false).apply();
+        prefs.edit().putBoolean(LocationTrackingService.KEY_ENABLED, false).remove(LocationTrackingService.KEY_TOKEN).apply();
         ctx.stopService(new Intent(ctx, LocationTrackingService.class));
 
         JSObject ret = new JSObject();

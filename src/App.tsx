@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Menu,
   LayoutDashboard,
@@ -33,11 +33,12 @@ import { Login } from './pages/Login';
 import { RepMobilePortal } from './pages/RepMobilePortal';
 import { InvoiceModal } from './components/InvoiceModal';
 import { BillEditModal } from './components/BillEditModal';
+import { GuideTour, isGuideDone } from './components/GuideTour';
 import { AssistantChat } from './components/AssistantChat';
 import { CurrencyProvider, useCurrency, CURRENCIES } from './context/CurrencyContext';
 import { Order, User } from './types';
 import { stopRepBackgroundTracking } from './services/backgroundLocation';
-import { OrderService, SettingsService } from './services/api';
+import { OrderService, SettingsService, getAuthToken, setAuthToken } from './services/api';
 import { localYmd } from './utils/localDate';
 import dbmsProLogo from './assets/dbms-pro-mark.png';
 import { useIdleLogout, isSessionExpired, markActivity, clearActivity } from './hooks/useIdleLogout';
@@ -46,10 +47,12 @@ export const AppContent: React.FC = () => {
   const [currentUser, setCurrentUser] = useState<User | null>(() => {
     try {
       const saved = localStorage.getItem('distributor_auth_user');
-      const parsed: User | null = saved ? JSON.parse(saved) : null;
+      // Logins saved before the server asked for a token must log in again
+      const parsed: User | null = saved && getAuthToken() ? JSON.parse(saved) : null;
       if (parsed && parsed.role !== 'REP' && isSessionExpired()) {
         // Admin idle for 30+ minutes since last use (app was closed or in the background)
         localStorage.removeItem('distributor_auth_user');
+        setAuthToken(null);
         clearActivity();
         return null;
       }
@@ -80,6 +83,9 @@ export const AppContent: React.FC = () => {
     window.addEventListener('app:data-changed', onChange);
     return () => window.removeEventListener('app:data-changed', onChange);
   }, [currentUser]);
+
+  // Guide: opens by itself after the first login in a browser
+  const [showGuide, setShowGuide] = useState<boolean>(() => !isGuideDone());
 
   const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState<boolean>(false);
   const [activeInvoiceOrder, setActiveInvoiceOrder] = useState<Order | null>(null);
@@ -139,9 +145,17 @@ export const AppContent: React.FC = () => {
   const handleLogout = () => {
     stopRepBackgroundTracking();
     localStorage.removeItem('distributor_auth_user');
+    setAuthToken(null);
     clearActivity();
     setCurrentUser(null);
   };
+  const logoutRef = useRef(handleLogout);
+  logoutRef.current = handleLogout;
+  useEffect(() => {
+    const onLoginRequired = () => logoutRef.current();
+    window.addEventListener('app:login-required', onLoginRequired);
+    return () => window.removeEventListener('app:login-required', onLoginRequired);
+  }, []);
 
   const handleLoginSuccess = (user: User) => {
     markActivity();
@@ -211,6 +225,7 @@ export const AppContent: React.FC = () => {
         isDesktopHidden={isSidebarHidden}
         onToggleDesktop={toggleSidebar}
         simpleMode={simpleMode}
+        onShowGuide={() => setShowGuide(true)}
       />
 
       {/* Main Work Area */}
@@ -363,6 +378,7 @@ export const AppContent: React.FC = () => {
             return (
               <button
                 key={item.id}
+                data-tour={`nav-${item.id}`}
                 onClick={() => handleBottomNavClick(item.id)}
                 className={`flex flex-col items-center justify-center py-1 px-2.5 rounded-xl transition-all duration-150 min-w-[56px] ${
                   isActive
@@ -401,6 +417,7 @@ export const AppContent: React.FC = () => {
         />
       )}
       {currentUser.role === 'ADMIN' && <AssistantChat userId={currentUser.id} />}
+      {showGuide && <GuideTour onNavigate={setCurrentTab} onClose={() => setShowGuide(false)} />}
       {idleWarning}
     </div>
   );

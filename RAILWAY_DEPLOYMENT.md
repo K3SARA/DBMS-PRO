@@ -30,68 +30,44 @@ The Express server automatically:
 
 ## 🚀 Step-by-Step Deployment Guide
 
-### Step 1: Switch Prisma to PostgreSQL
+### Step 1: Create the project
 
-Run this one-line command in your terminal to switch the schema to PostgreSQL:
-```powershell
-npm run use:postgres
-```
-*(If you ever want to switch back to local SQLite, run `npm run use:sqlite`).*
+1. Log in to [Railway](https://railway.app/) and choose **New Project** > **Deploy from GitHub repo** > `K3SARA/DBMS-PRO`.
+2. In the same project, choose **New** > **Database** > **PostgreSQL**. Use a separate database for each customer.
 
----
+The schema switches to PostgreSQL by itself during the build. Do not run `npm run use:postgres`.
 
-### Step 2: Push Your Project to GitHub
+### Step 2: Set the variables
 
-1. Initialize git and commit:
-```powershell
-git init
-git add .
-git commit -m "feat: distributor system ready for Railway"
-```
+On the web service (not the database), open **Variables** and add:
 
-2. Push to your GitHub repository:
-```powershell
-git remote add origin https://github.com/YOUR_USERNAME/distributor-pro.git
-git branch -M main
-git push -u origin main
-```
+| Name | Value |
+|---|---|
+| `DATABASE_URL` | `${{Postgres.DATABASE_URL}}` (`Postgres` is the name of the database service) |
+| `ADMIN_PASSWORD` | A password of your own for the first `admin` login, at least 8 characters |
+| `NIXPACKS_NODE_VERSION` | `22` |
 
----
+Do not add `POSTGRES_URL` or `PORT`. Without `ADMIN_PASSWORD`, a random first password is written to the deploy logs.
 
-### Step 3: Create a Railway Project
+### Step 3: Deploy and check the logs
 
-1. Log in to [Railway](https://railway.app/).
-2. Click **+ New Project**.
-3. Select **Deploy from GitHub repo** and choose your repository (`distributor-pro`).
+Look for `Real PostgreSQL DATABASE_URL detected` and `Distributor Server active`. If the logs say
+`SQLite database selected`, `DATABASE_URL` is wrong and data would be lost on the next deploy.
+
+### Step 4: Open the app
+
+1. Choose **Settings** > **Networking** > **Generate Domain**.
+2. Log in as `admin` with the `ADMIN_PASSWORD`, then remove that variable. It is only used for the first
+   login, or for an admin who still has a default password.
 
 ---
 
-### Step 4: Add a Managed PostgreSQL Database
+## Login protection
 
-1. In your Railway project canvas, click **+ New** (or press `Cmd/Ctrl + K`).
-2. Select **Database** ➔ **Add PostgreSQL**.
-3. Railway will provision a cloud PostgreSQL instance in seconds.
-
----
-
-### Step 5: Link the Database URL to your Web Service
-
-1. Click on your **Web Service** in Railway.
-2. Go to the **Variables** tab.
-3. Click **+ Add Variable Reference**.
-4. Select `DATABASE_URL` from your PostgreSQL service.
-   *(Railway will automatically map the connection string: `postgresql://postgres:...`)*.
-5. Add the following environment variable:
-   - **`PORT`**: `8080` (or leave default, Railway provides this automatically).
-
----
-
-### Step 6: Generate a Public Domain
-
-1. In your Web Service settings on Railway, go to the **Settings** tab.
-2. Scroll to the **Networking** section.
-3. Click **Generate Domain** (e.g. `distributor-pro-production.up.railway.app`).
-4. Once the deployment finishes, open your URL in any browser!
+- Every API request needs a login. Reps can only use the calls of the rep app.
+- Passwords are stored as hashes. A forgotten password cannot be looked up; an administrator sets a new one.
+- Changing a password ends all other logins of that user.
+- Backup files contain all business data and password hashes. Keep them private.
 
 ---
 

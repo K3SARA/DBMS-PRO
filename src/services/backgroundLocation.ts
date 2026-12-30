@@ -1,8 +1,8 @@
 import { registerPlugin } from '@capacitor/core';
-import { API_BASE_URL, LocationService } from './api';
+import { API_BASE_URL, LocationService, getAuthToken } from './api';
 
 interface BackgroundLocationPluginInterface {
-  start(options: { userId: string; lorryId?: string; apiUrl: string }): Promise<{ started: boolean }>;
+  start(options: { userId: string; lorryId?: string; apiUrl: string; token: string }): Promise<{ started: boolean }>;
   stop(): Promise<{ stopped: boolean }>;
   isRunning(): Promise<{ running: boolean }>;
 }
@@ -25,7 +25,8 @@ export async function startRepBackgroundTracking(params: {
       await BackgroundLocationNative.start({
         userId,
         lorryId: lorryId || '',
-        apiUrl: API_BASE_URL
+        apiUrl: API_BASE_URL,
+        token: getAuthToken()
       });
       return;
     } catch (err) {

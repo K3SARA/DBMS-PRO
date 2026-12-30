@@ -22,7 +22,8 @@ import {
   Target,
   UserPlus
 } from 'lucide-react';
-import { LorryService, RouteService, SettingsService, BackupService, AuthService } from '../services/api';
+import { LorryService, RouteService, SettingsService, BackupService, AuthService, setAuthToken } from '../services/api';
+import { ChangePasswordForm } from '../components/ChangePasswordForm';
 import { Lorry, Route, SystemSettings, User } from '../types';
 import { useCurrency, CURRENCIES, CurrencyCode } from '../context/CurrencyContext';
 import { useLiveRefresh } from '../hooks/useLiveRefresh';
@@ -52,6 +53,7 @@ export const Settings: React.FC<SettingsProps> = ({ isActive }) => {
   const [loading, setLoading] = useState(true);
   const [savingSettings, setSavingSettings] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState<string | null>(null);
+  const [passwordChanged, setPasswordChanged] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
   // Backup & Cloud Migration State
@@ -971,6 +973,16 @@ export const Settings: React.FC<SettingsProps> = ({ isActive }) => {
 
       {/* SECTION: RECEIPT PRINT SETTINGS (saved on this device) */}
       <ReceiptPrintSettingsSection />
+
+      {/* SECTION: OWN PASSWORD */}
+      <div className="bg-white border border-slate-200/80 rounded-3xl p-5 sm:p-7 shadow-2xs">
+        <h2 className="text-lg font-bold text-slate-900">Your password</h2>
+        <p className="text-sm text-slate-600 mt-0.5 mb-4">Changing it logs you out on every other computer and phone.</p>
+        <div className="max-w-sm">
+          <ChangePasswordForm onChanged={(token) => { setAuthToken(token); setPasswordChanged(true); }} />
+          {passwordChanged && <p role="status" className="text-sm font-medium text-emerald-700 mt-3">Password changed.</p>}
+        </div>
+      </div>
 
       {/* SECTION: CLOUD BACKUP & OFFLINE DATA MIGRATION BRIDGE */}
       <div className="bg-white border border-slate-200/80 rounded-3xl p-5 sm:p-7 shadow-2xs space-y-5">

@@ -5,6 +5,7 @@ import * as path from 'path';
 import * as fs from 'fs';
 import { prisma } from './prisma';
 import { registerAssistantRoutes } from './assistant';
+import { protectApi, authUser, hashPassword, isPasswordHash, unusablePassword, secureStoredPasswords, firstAdminPassword, isLastAdmin } from './auth';
 import { registerDailyEntryRoutes, isDailyCashBill, clearDailyEntryTotals } from './dailyEntry';
 
 // The business runs on Sri Lanka time. Hosted servers (Railway) run on UTC, which put "today",
@@ -202,6 +203,7 @@ const PORT = process.env.PORT || 4812;
 const HOST = process.env.HOST || '0.0.0.0';
 
 app.use(cors({ origin: '*' }));
+protectApi(app);
 app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ limit: '50mb', extended: true }));
 
@@ -429,59 +431,6 @@ async function syncFleetAndRepsToEmployees() {
 // 0. AUTHENTICATION & USER MANAGEMENT (ADMIN & ROUTE REPS)
 // ========================================================
 
-// Login endpoint (separates Admin vs Rep by role)
-app.post('/api/auth/login', async (req: Request, res: Response) => {
-  try {
-    const { username, password } = req.body;
-    if (!username || !password) {
-      return res.status(400).json({ error: 'Username and password are required' });
-    }
-
-    const cleanUsername = String(username).trim();
-    const cleanPassword = String(password).trim();
-
-    const user = await prisma.user.findFirst({
-      where: {
-        username: { equals: cleanUsername },
-        status: 'ACTIVE'
-      },
-      include: {
-        lorry: {
-          include: {
-            route: true
-          }
-        }
-      }
-    });
-
-    if (!user || user.password !== cleanPassword) {
-      return res.status(401).json({ error: 'Invalid username or password' });
-    }
-
-    return res.json({
-      user: {
-        id: user.id,
-        username: user.username,
-        fullName: user.fullName,
-        role: user.role, // 'ADMIN' | 'REP'
-        phone: user.phone,
-        lorryId: user.lorryId,
-        lorry: user.lorry ? {
-          id: user.lorry.id,
-          vehicleNumber: user.lorry.vehicleNumber,
-          driverName: user.lorry.driverName,
-          routeId: user.lorry.routeId,
-          routeName: user.lorry.route?.name || 'Assigned Route',
-          routeCode: user.lorry.route?.code || ''
-        } : null
-      }
-    });
-  } catch (err: any) {
-    console.error('[API Auth] Login error:', err);
-    return res.status(500).json({ error: 'Authentication failed' });
-  }
-});
-
 // List users (for admin management) with performance targets & progress
 app.get('/api/users', async (_req: Request, res: Response) => {
   try {
@@ -557,7 +506,7 @@ app.post('/api/users', async (req: Request, res: Response) => {
     const user = await prisma.user.create({
       data: {
         username: String(username).trim(),
-        password: String(password).trim(),
+        password: await hashPassword(String(password).trim()),
         fullName: String(fullName).trim(),
         role: role === 'ADMIN' ? 'ADMIN' : 'REP',
         phone: phone ? String(phone).trim() : null,
@@ -609,7 +558,10 @@ app.put('/api/users/:id', async (req: Request, res: Response) => {
       }
       data.username = cleanUsername;
     }
-    if (password) data.password = String(password).trim();
+    if ((role && role !== 'ADMIN') || (status && status !== 'ACTIVE')) {
+      if (await isLastAdmin(id)) return res.status(400).json({ error: 'This is the only administrator. Add another one first.' });
+    }
+    if (password) data.password = await hashPassword(String(password).trim());
     if (fullName) data.fullName = String(fullName).trim();
     if (role) data.role = role === 'ADMIN' ? 'ADMIN' : 'REP';
     if (phone !== undefined) data.phone = phone ? String(phone).trim() : null;
@@ -646,6 +598,9 @@ app.delete('/api/users/:id', async (req: Request, res: Response) => {
     const user = await prisma.user.findUnique({ where: { id } });
     if (!user) {
       return res.json({ success: true, message: 'User already removed or does not exist' });
+    }
+    if (await isLastAdmin(id)) {
+      return res.status(400).json({ error: 'This is the only administrator. Add another one first.' });
     }
 
     try {
@@ -686,7 +641,8 @@ const returnBelongsToRep = (ret: any, rep: { id: string; lorryId?: string | null
 
 app.get('/api/reps/my-targets', async (req: Request, res: Response) => {
   try {
-    const { userId, lorryId } = req.query;
+    const { lorryId } = req.query;
+    const userId = authUser(req).role === 'REP' ? authUser(req).id : req.query.userId;
 
     let targetUser: any = null;
     if (userId && typeof userId === 'string') {
@@ -883,7 +839,8 @@ app.get('/api/backup/export', async (_req: Request, res: Response) => {
       },
       data: {
         settings,
-        users,
+        // Hashes only, so logins keep working after a restore
+        users: users.map(({ password, ...u }) => ({ ...u, passwordHash: password })),
         suppliers,
         products,
         routes,
@@ -944,6 +901,8 @@ app.post('/api/backup/import', async (req: Request, res: Response) => {
       salaryAdvances = [],
       payrolls = []
     } = data;
+
+    const restoringAdmin = await prisma.user.findUniqueOrThrow({ where: { id: authUser(req).id } });
 
     // 0. Settings
     if (settings) {
@@ -1051,7 +1010,8 @@ app.post('/api/backup/import', async (req: Request, res: Response) => {
         data: {
           id: u.id,
           username: uname,
-          password: u.password || 'password123',
+          // Newer backups carry the hash, older ones the plain password
+          password: isPasswordHash(u.passwordHash) ? u.passwordHash : u.password ? await hashPassword(String(u.password)) : await unusablePassword(),
           fullName: u.fullName || uname,
           role: u.role || 'REP',
           phone: u.phone || null,
@@ -1066,13 +1026,15 @@ app.post('/api/backup/import', async (req: Request, res: Response) => {
     }
 
     // Ensure default admin user exists
-    const hasAdmin = await prisma.user.findFirst({ where: { role: 'ADMIN' } });
+    const hasAdmin = users.some((u: any) => u.role === 'ADMIN' && (u.status || 'ACTIVE') === 'ACTIVE' && (u.passwordHash || u.password));
     if (!hasAdmin) {
+      // The person restoring keeps their own login
+      const taken = await prisma.user.findUnique({ where: { username: restoringAdmin.username } });
       const adminUser = await prisma.user.create({
         data: {
-          username: 'admin',
-          password: 'admin123',
-          fullName: 'Administrator',
+          username: taken ? `${restoringAdmin.username}_restored` : restoringAdmin.username,
+          password: restoringAdmin.password,
+          fullName: restoringAdmin.fullName,
           role: 'ADMIN'
         }
       });
@@ -1695,8 +1657,10 @@ app.post('/api/backup/import', async (req: Request, res: Response) => {
 });
 
 // Purge all demo/transactional data and retain only default admin account
-app.post('/api/database/wipe-all', async (_req: Request, res: Response) => {
+app.post('/api/database/wipe-all', async (req: Request, res: Response) => {
   try {
+    // The admin who wipes the data keeps their login
+    const admin = await prisma.user.findUniqueOrThrow({ where: { id: authUser(req).id } });
     await clearDailyEntryTotals();
     await prisma.billPaymentAllocation.deleteMany();
     await prisma.customerPayment.deleteMany();
@@ -1727,9 +1691,11 @@ app.post('/api/database/wipe-all', async (_req: Request, res: Response) => {
 
     await prisma.user.create({
       data: {
-        username: 'admin',
-        password: 'admin123',
-        fullName: 'Administrator',
+        id: admin.id,
+        username: admin.username,
+        password: admin.password,
+        fullName: admin.fullName,
+        phone: admin.phone,
         role: 'ADMIN'
       }
     });
@@ -5493,13 +5459,11 @@ app.post('/api/orders', async (req: Request, res: Response) => {
 app.put('/api/orders/:id/edit', async (req: Request, res: Response) => {
   const { id } = req.params;
   // paidAtBilling (optional): change how much was paid when the bill was made, i.e. switch Cash / Credit / Partial
-  const { editedByUserId, items, discountAmount, discountPercentage, paperBillNumber, paidAtBilling } = req.body;
+  const { items, discountAmount, discountPercentage, paperBillNumber, paidAtBilling } = req.body;
 
   try {
-    const editor = typeof editedByUserId === 'string' && editedByUserId
-      ? await prisma.user.findUnique({ where: { id: editedByUserId }, select: { id: true, fullName: true, role: true } })
-      : null;
-    if (!editor || editor.role !== 'ADMIN') {
+    const editor = authUser(req);
+    if (editor.role !== 'ADMIN') {
       return res.status(403).json({ error: 'Only admins can edit bills.' });
     }
     if (!Array.isArray(items)) {
@@ -10104,8 +10068,9 @@ app.put('/api/settings', async (req: Request, res: Response) => {
 // ========================================================
 app.post('/api/rep-locations', async (req: Request, res: Response) => {
   try {
+    // A location always belongs to whoever is logged in
+    const userId = authUser(req).id;
     const {
-      userId,
       lorryId,
       latitude,
       longitude,
@@ -10246,12 +10211,12 @@ async function seedIfEmpty() {
       await prisma.user.create({
         data: {
           username: 'admin',
-          password: 'admin123',
+          password: await hashPassword(await firstAdminPassword(isPostgresDb())),
           fullName: 'Administrator',
           role: 'ADMIN'
         }
       });
-      console.log('[System Init] Default admin user initialized: admin / admin123');
+      console.log('[System Init] First administrator created: admin');
     }
   } catch (err) {
     console.error('[System Init] User init check skipped:', err);
@@ -10282,6 +10247,7 @@ async function backfillBillReps() {
 ensureSchemaUpgrades()
   // Join open gate passes left by older versions before taking requests
   .then(() => mergeOpenLoadings().catch(err => console.error('[Gate Pass] Merge skipped:', err)))
+  .then(() => secureStoredPasswords().catch(err => console.error('[Auth] Password conversion failed:', err)))
   .finally(() => {
   app.listen(Number(PORT), HOST, async () => {
     console.log(`[Express Backend] Distributor Server active on http://${HOST}:${PORT}`);

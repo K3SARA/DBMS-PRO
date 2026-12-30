@@ -75,6 +75,28 @@ const api = axios.create({
   }
 });
 
+// ---- Login token ----
+const TOKEN_KEY = 'distributor_auth_token';
+export const getAuthToken = () => localStorage.getItem(TOKEN_KEY) || '';
+export const setAuthToken = (token: string | null) => {
+  if (token) localStorage.setItem(TOKEN_KEY, token);
+  else localStorage.removeItem(TOKEN_KEY);
+};
+api.interceptors.request.use((config) => {
+  const token = getAuthToken();
+  if (token && !config.headers.Authorization) config.headers.Authorization = `Bearer ${token}`;
+  return config;
+});
+// The server no longer accepts this login (expired, password changed, user removed): back to the login page.
+// A late answer to an older token is ignored, so it cannot end a new login.
+api.interceptors.response.use(undefined, (error) => {
+  const token = getAuthToken();
+  if (error.response?.data?.code === 'LOGIN_REQUIRED' && token && error.config?.headers?.Authorization === `Bearer ${token}`) {
+    window.dispatchEvent(new Event('app:login-required'));
+  }
+  return Promise.reject(error);
+});
+
 // Prevent Android WebView / HTTP caches from serving stale GET stock/order responses
 api.interceptors.request.use((config) => {
   if ((config.method || 'get').toLowerCase() === 'get') {
@@ -492,7 +514,10 @@ export const ManufacturingService = {
 
 export const AuthService = {
   login: (credentials: { username: string; password: string }) =>
-    api.post<{ user: User }>('/auth/login', credentials).then(r => r.data),
+    api.post<{ user: User; token: string; mustChangePassword: boolean }>('/auth/login', credentials).then(r => r.data),
+  /** Gives a new token: all older logins of this user end. `token` is only needed before the login is saved. */
+  changePassword: (currentPassword: string, newPassword: string, token = getAuthToken()) =>
+    api.post<{ token: string }>('/auth/change-password', { currentPassword, newPassword }, { headers: { Authorization: `Bearer ${token}` } }).then(r => r.data.token),
   getUsers: () =>
     api.get<User[]>('/users').then(r => r.data),
   createUser: (data: {

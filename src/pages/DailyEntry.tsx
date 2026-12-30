@@ -253,7 +253,7 @@ export const DailyEntry: React.FC<DailyEntryProps> = ({ isActive = true, date, o
 
       {/* Credit & cheque bills */}
       <section className="bg-white border border-slate-200/80 rounded-2xl p-4 sm:p-6 space-y-4">
-        <div className="flex items-center justify-between gap-3">
+        <div data-tour="daily-bills" className="flex items-center justify-between gap-3">
           <h2 className="text-lg font-bold text-slate-900">1. Credit and cheque bills</h2>
           {!showForm && (
             <button onClick={() => setShowForm(true)} className="inline-flex items-center gap-1.5 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold rounded-xl">
@@ -309,7 +309,7 @@ export const DailyEntry: React.FC<DailyEntryProps> = ({ isActive = true, date, o
 
       {/* Item totals -> cash */}
       <section className="bg-white border border-slate-200/80 rounded-2xl p-4 sm:p-6 space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+        <div data-tour="daily-totals" className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
           <div>
             <h2 className="text-lg font-bold text-slate-900">2. Item totals for the day</h2>
             <p className="text-sm text-slate-600 mt-0.5">
@@ -396,7 +396,7 @@ export const DailyEntry: React.FC<DailyEntryProps> = ({ isActive = true, date, o
           </table>
         </div>
 
-        <div className="flex flex-wrap items-end gap-4 border-t border-slate-200 pt-4">
+        <div data-tour="daily-save" className="flex flex-wrap items-end gap-4 border-t border-slate-200 pt-4">
           <div className="w-44">
             <label htmlFor="cash-discount" className="text-xs font-semibold text-slate-600 block mb-1">Discount on cash bills (Rs.)</label>
             <input
