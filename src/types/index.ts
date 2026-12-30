@@ -483,6 +483,64 @@ export interface SystemSettings {
   defaultCurrency: string;
   defaultCreditLimit: number;
   lowStockThreshold: number;
+  /** Office-only menu (no lorries, rep tools, manufacturing or HR) */
+  simpleMode?: boolean;
+}
+
+export interface DailyTotalRow {
+  productId: string;
+  unitPrice: number;
+  sold: number;
+  free: number;
+  good: number;
+  damage: number;
+}
+
+export interface DailyEntryData {
+  date: string;
+  bills: Order[];
+  cashBill: Order | null;
+  totals: DailyTotalRow[];
+  saved: boolean;
+  outOfDate: boolean;
+}
+
+interface OverviewCheque {
+  id: string;
+  amount: number;
+  chequeNumber?: string | null;
+  bankName?: string | null;
+  chequeDate?: string | null;
+  customer: { name: string; phone: string };
+}
+
+export interface OfficeOverview {
+  sales: { total: number; cash: number; credit: number; cheque: number };
+  collected: number;
+  outstanding: {
+    total: number;
+    count: number;
+    top: { id: string; name: string; phone: string; city: string; outstandingBalance: number }[];
+  };
+  cheques: {
+    inHandCount: number;
+    inHandAmount: number;
+    depositedCount: number;
+    depositedAmount: number;
+    bouncedCount: number;
+    bouncedAmount: number;
+    dueCount: number;
+    dueAmount: number;
+    due: OverviewCheque[];
+    bounced: OverviewCheque[];
+  };
+  stock: {
+    value: number;
+    lowCount: number;
+    low: { id: string; name: string; unit: string; currentStock: number; minStockAlert: number }[];
+  };
+  topItems: { productId: string; name: string; unit: string; quantity: number; amount: number }[];
+  todayCashSaved: boolean;
 }
 
 export type ExpenseCategory =

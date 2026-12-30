@@ -4,6 +4,7 @@ import {
   Boxes,
   Truck,
   Receipt,
+  ClipboardList,
   RotateCcw,
   Users,
   BarChart3,
@@ -37,6 +38,8 @@ interface SidebarProps {
   onLogout?: () => void;
   isDesktopHidden?: boolean;
   onToggleDesktop?: () => void;
+  /** Office-only menu */
+  simpleMode?: boolean;
 }
 
 interface SidebarSection {
@@ -58,11 +61,38 @@ export const Sidebar: React.FC<SidebarProps> = ({
   currentUser,
   onLogout,
   isDesktopHidden = false,
-  onToggleDesktop
+  onToggleDesktop,
+  simpleMode = false
 }) => {
   const { currency, setCurrency } = useCurrency();
 
-  const sections: SidebarSection[] = [
+  const simpleSections: SidebarSection[] = [
+    {
+      title: 'Daily work',
+      items: [
+        { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+        { id: 'daily-entry', label: 'Daily Entry', icon: ClipboardList },
+        { id: 'customers', label: 'Customers & Outstanding', icon: Users },
+        { id: 'cheques', label: 'Cheques', icon: CreditCard }
+      ]
+    },
+    {
+      title: 'Stock',
+      items: [
+        { id: 'inventory', label: 'Stock', icon: Boxes },
+        { id: 'suppliers', label: 'Suppliers & Stock In', icon: Building2 }
+      ]
+    },
+    {
+      title: 'Business',
+      items: [
+        { id: 'reports', label: 'Reports', icon: BarChart3 },
+        { id: 'settings', label: 'Settings', icon: SettingsIcon }
+      ]
+    }
+  ];
+
+  const fullSections: SidebarSection[] = [
     {
       title: 'Overview',
       items: [
@@ -76,6 +106,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         { id: 'suppliers', label: 'Suppliers', icon: Building2, badge: 'Stock In', badgeTone: 'inward' },
         { id: 'manufacturing', label: 'Manufacturing & BOM', icon: Factory, badge: 'Production', badgeTone: 'inward' },
         { id: 'lorry-loading', label: 'Morning Lorry Load', icon: Truck, badge: 'Step 2', badgeTone: 'step' },
+        { id: 'daily-entry', label: 'Daily Entry', icon: ClipboardList },
         { id: 'bill-entry', label: 'Office Bill Entry', icon: Receipt, badge: 'Step 3', badgeTone: 'step' },
         { id: 'lorry-settlement', label: 'Day Settlement', icon: RotateCcw, badge: 'Step 4', badgeTone: 'step' },
         { id: 'live-map', label: 'Live Fleet Map', icon: MapPin, badge: 'GPS', badgeTone: 'inward' }
@@ -95,6 +126,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
       ]
     }
   ];
+
+  const sections = simpleMode ? simpleSections : fullSections;
 
   const handleItemClick = (id: string) => {
     onTabChange(id);
@@ -137,7 +170,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 DBMS Pro
               </h1>
               <span className="text-xs font-medium text-slate-400 block -mt-0.5">
-                Fleet &amp; Distribution
+                {simpleMode ? 'Distribution' : 'Fleet & Distribution'}
               </span>
             </div>
           </div>
@@ -168,7 +201,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </div>
 
         {/* Fleet Route Live Status */}
-        <div className="px-4.5 pt-3.5 pb-2">
+        {!simpleMode && <div className="px-4.5 pt-3.5 pb-2">
           <div className="flex items-center justify-between px-3.5 py-1.5 bg-emerald-50/90 border border-emerald-200/60 rounded-xl text-xs font-semibold text-emerald-800">
             <span className="flex items-center gap-2">
               <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
@@ -178,7 +211,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               Online
             </span>
           </div>
-        </div>
+        </div>}
 
         {/* Sectioned Navigation list */}
         <nav className="px-3 py-2 space-y-4">

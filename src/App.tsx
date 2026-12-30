@@ -4,10 +4,15 @@ import {
   LayoutDashboard,
   Truck,
   Receipt,
-  RotateCcw
+  RotateCcw,
+  ClipboardList,
+  Users,
+  CreditCard
 } from 'lucide-react';
 import { Sidebar } from './components/Sidebar';
 import { Dashboard } from './pages/Dashboard';
+import { OfficeDashboard } from './pages/OfficeDashboard';
+import { DailyEntry } from './pages/DailyEntry';
 import { Inventory } from './pages/Inventory';
 import { LorryLoading } from './pages/LorryLoading';
 import { BillEntry } from './pages/BillEntry';
@@ -32,7 +37,8 @@ import { AssistantChat } from './components/AssistantChat';
 import { CurrencyProvider, useCurrency, CURRENCIES } from './context/CurrencyContext';
 import { Order, User } from './types';
 import { stopRepBackgroundTracking } from './services/backgroundLocation';
-import { OrderService } from './services/api';
+import { OrderService, SettingsService } from './services/api';
+import { localYmd } from './utils/localDate';
 import dbmsProLogo from './assets/dbms-pro-mark.png';
 import { useIdleLogout, isSessionExpired, markActivity, clearActivity } from './hooks/useIdleLogout';
 
@@ -54,6 +60,27 @@ export const AppContent: React.FC = () => {
   });
 
   const [currentTab, setCurrentTab] = useState<string>('dashboard');
+  const [dailyDate, setDailyDate] = useState<string>(() => localYmd());
+
+  // Office-only menu, switched in Settings (last known value is kept so the menu does not flicker)
+  const [simpleMode, setSimpleMode] = useState<boolean>(() => localStorage.getItem('distributor_simple_mode') !== '0');
+  useEffect(() => {
+    if (!currentUser || currentUser.role === 'REP') return;
+    const load = () => SettingsService.get()
+      .then((s) => {
+        const simple = s.simpleMode !== false;
+        localStorage.setItem('distributor_simple_mode', simple ? '1' : '0');
+        setSimpleMode(simple);
+      })
+      .catch(() => { /* keep the last known menu */ });
+    const onChange = (e: Event) => {
+      if (String((e as CustomEvent).detail?.url || '').startsWith('/settings')) load();
+    };
+    load();
+    window.addEventListener('app:data-changed', onChange);
+    return () => window.removeEventListener('app:data-changed', onChange);
+  }, [currentUser]);
+
   const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState<boolean>(false);
   const [activeInvoiceOrder, setActiveInvoiceOrder] = useState<Order | null>(null);
 
@@ -61,7 +88,14 @@ export const AppContent: React.FC = () => {
   const [editingOrder, setEditingOrder] = useState<Order | null>(null);
   const openBillEditor = (orderId: string) => {
     OrderService.getById(orderId)
-      .then(setEditingOrder)
+      .then((order) => {
+        // The cash bill of a whole day is corrected on the Daily Entry page
+        const day = /^CASH-(\d{4})(\d{2})(\d{2})$/.exec(order.orderNumber);
+        if (!day) return setEditingOrder(order);
+        setActiveInvoiceOrder(null);
+        setDailyDate(`${day[1]}-${day[2]}-${day[3]}`);
+        setCurrentTab('daily-entry');
+      })
       .catch(() => alert('Could not load this bill for editing. Check the connection and try again.'));
   };
 
@@ -142,7 +176,13 @@ export const AppContent: React.FC = () => {
     return <RepMobilePortal user={currentUser} onLogout={handleLogout} />;
   }
 
-  const bottomNavItems = [
+  const bottomNavItems = simpleMode ? [
+    { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+    { id: 'daily-entry', label: 'Entry', icon: ClipboardList },
+    { id: 'customers', label: 'Customers', icon: Users },
+    { id: 'cheques', label: 'Cheques', icon: CreditCard },
+    { id: 'menu', label: 'Menu', icon: Menu }
+  ] : [
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
     { id: 'lorry-loading', label: 'Load', icon: Truck },
     { id: 'bill-entry', label: 'Bills', icon: Receipt },
@@ -170,6 +210,7 @@ export const AppContent: React.FC = () => {
         onLogout={handleLogout}
         isDesktopHidden={isSidebarHidden}
         onToggleDesktop={toggleSidebar}
+        simpleMode={simpleMode}
       />
 
       {/* Main Work Area */}
@@ -207,13 +248,22 @@ export const AppContent: React.FC = () => {
         {/* Dynamic Page Views with bottom padding for mobile bar */}
         <div className="flex-1 overflow-y-auto pb-16 md:pb-0">
           <div className={currentTab === 'dashboard' ? '' : 'hidden'}>
-            <Dashboard
+            {simpleMode ? <OfficeDashboard isActive={currentTab === 'dashboard'} onNavigate={setCurrentTab} /> : <Dashboard
               isActive={currentTab === 'dashboard'}
               onNavigateToLoading={() => setCurrentTab('lorry-loading')}
               onNavigateToBillEntry={() => setCurrentTab('bill-entry')}
               onNavigateToSettlement={() => setCurrentTab('lorry-settlement')}
               onNavigateToInventory={() => setCurrentTab('inventory')}
               onNavigateToExpenses={() => setCurrentTab('expenses')}
+              onViewInvoice={viewInvoice}
+            />}
+          </div>
+
+          <div className={currentTab === 'daily-entry' ? '' : 'hidden'}>
+            <DailyEntry
+              isActive={currentTab === 'daily-entry'}
+              date={dailyDate}
+              onDateChange={setDailyDate}
               onViewInvoice={viewInvoice}
             />
           </div>
@@ -278,6 +328,7 @@ export const AppContent: React.FC = () => {
           <div className={currentTab === 'reports' ? '' : 'hidden'}>
             <Reports
               isActive={currentTab === 'reports'}
+              simpleMode={simpleMode}
               onViewInvoice={viewInvoice}
               onEditBill={currentUser.role === 'ADMIN' ? openBillEditor : undefined}
             />

@@ -48,7 +48,8 @@ function normalizeOrder(order: Order | null): Order | null {
         }))
       : [],
     returns: Array.isArray(order.returns) ? order.returns : [],
-    customer: order.customer || ({
+    // The cash bill of a whole day belongs to no customer
+    customer: /^CASH-\d{8}$/.test(order.orderNumber || '') ? ({ name: 'Cash Sales (whole day)', code: '' } as any) : order.customer || ({
       name: anyOrder.walkInName || 'Walk-in Customer',
       code: '',
       phone: anyOrder.walkInPhone || ''
@@ -325,7 +326,7 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
               <div className="border-t-2 border-black border-dashed my-1.5" />
               <div className="text-xs sm:text-[13px] space-y-0.5 text-black font-bold">
                 <div className="font-black text-xs sm:text-[13.5px]">
-                  Customer: {order.customer.name} [{order.customer.code}]
+                  Customer: {order.customer.name}{order.customer.code ? ` [${order.customer.code}]` : ''}
                 </div>
                 {order.customer.companyName && (
                   <div>Shop: {order.customer.companyName}</div>
@@ -571,9 +572,9 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
                   <span className="text-[11px] font-black uppercase tracking-wider text-black block mb-1">
                     Account & Payment
                   </span>
-                  <p className="text-xs font-bold text-black">
+                  {order.customer.code && <p className="text-xs font-bold text-black">
                     Client Code: <span className="font-mono font-black text-black">{order.customer.code}</span>
-                  </p>
+                  </p>}
                   <p className="text-xs font-bold text-black">
                     Payment Mode: <span className="font-black text-black">{order.paymentMethod || 'CASH'}</span>
                   </p>

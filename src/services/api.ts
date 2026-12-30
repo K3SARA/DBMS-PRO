@@ -35,7 +35,10 @@ import {
   RouteCustomerOutstandingReport,
   LoadingDetailReport,
   SettlementSummary,
-  PaymentsReceivedReport
+  PaymentsReceivedReport,
+  DailyEntryData,
+  DailyTotalRow,
+  OfficeOverview
 } from '../types';
 
 // Dynamic API URL:
@@ -235,6 +238,10 @@ export const OrderService = {
   }) =>
     api.put<Order>(`/orders/${id}/edit`, payload).then(r => r.data),
   create: (payload: {
+    /** Hidden unique id, so the same bill sent twice is saved once */
+    clientRef?: string;
+    /** When the bill was made, if not now */
+    billedAt?: string;
     orderNumber?: string;
     customerId?: string;
     walkInName?: string;
@@ -328,6 +335,8 @@ export const ChequeService = {
 };
 
 export const ReportService = {
+  getOfficeOverview: (from?: string, to?: string) =>
+    api.get<OfficeOverview>('/reports/office-overview', { params: { from, to } }).then(r => r.data),
   getDashboardStats: (from?: string, to?: string) =>
     api.get<DashboardStats>('/reports/dashboard-stats', { params: { from, to } }).then(r => r.data),
   getLorryPerformance: (from?: string, to?: string) =>
@@ -358,6 +367,14 @@ export const ReportService = {
     api.get<VehicleReturnsReport>('/reports/vehicle-returns', { params: { from, to, lorryId } }).then(r => r.data),
   getFreeIssuesReport: (from?: string, to?: string, lorryId?: string, routeId?: string) =>
     api.get<FreeIssuesReport>('/reports/free-issues', { params: { from, to, lorryId, routeId } }).then(r => r.data)
+};
+
+export const DailyEntryService = {
+  get: (date: string) =>
+    api.get<DailyEntryData>(`/daily-entry/${date}`).then(r => r.data),
+  /** Totals of the whole day; the server takes off the credit and cheque bills and saves the rest as cash */
+  saveCash: (date: string, payload: { rows: DailyTotalRow[]; discountAmount: number }) =>
+    api.put<{ success: boolean }>(`/daily-entry/${date}/cash`, payload).then(r => r.data)
 };
 
 export const SettingsService = {

@@ -16,6 +16,9 @@ async function wipeAll() {
     await prisma.orderReturn.deleteMany();
     await prisma.orderItem.deleteMany();
 
+    console.log('-> Clearing Daily Entry totals...');
+    await prisma.appSetting.deleteMany({ where: { key: { startsWith: 'daily-cash:' } } });
+
     console.log('-> Clearing Orders / Invoices...');
     await prisma.order.deleteMany();
 

@@ -864,6 +864,25 @@ export const Settings: React.FC<SettingsProps> = ({ isActive }) => {
           </div>
         </div>
 
+        {/* Menu size */}
+        <div className="bg-white border border-slate-200/80 rounded-3xl p-5 sm:p-7 shadow-2xs">
+          <label className="flex items-start gap-3 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={settings.simpleMode !== false}
+              onChange={(e) => setSettings({ ...settings, simpleMode: e.target.checked })}
+              className="mt-1 w-4 h-4 accent-blue-600"
+            />
+            <span>
+              <span className="text-base font-bold text-slate-900 block">Simple menu</span>
+              <span className="text-sm text-slate-600">
+                Shows only daily entry, customers, cheques, stock and reports. Lorry loading, settlement, live map,
+                manufacturing, HR and expenses are hidden, not deleted. Save the settings to apply.
+              </span>
+            </span>
+          </label>
+        </div>
+
         {/* SECTION 3: INVOICE TERMS & BASIC PARAMETERS */}
         <div className="bg-white border border-slate-200/80 rounded-3xl p-5 sm:p-7 shadow-2xs space-y-5">
           <div className="border-b border-slate-100 pb-3">

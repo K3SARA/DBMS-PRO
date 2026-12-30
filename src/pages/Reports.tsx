@@ -44,11 +44,16 @@ interface ReportsProps {
   onViewInvoice?: (order: Order) => void;
   /** Admins only: open the bill editor */
   onEditBill?: (orderId: string) => void;
+  /** Office-only menu: leaves out the lorry and rep reports */
+  simpleMode?: boolean;
 }
 
-export const Reports: React.FC<ReportsProps> = ({ isActive, onViewInvoice, onEditBill }) => {
+export const Reports: React.FC<ReportsProps> = ({ isActive, onViewInvoice, onEditBill, simpleMode = false }) => {
   const { formatMoney } = useCurrency();
-  const [activeTab, setActiveTab] = useState<'PNL' | 'LORRIES' | 'SETTLEMENTS' | 'RETURNS' | 'ROUTES' | 'SALES' | 'FREE_ISSUES' | 'STOCK' | 'BALANCES' | 'PAYMENTS' | 'REPS'>('LORRIES');
+  const [activeTab, setActiveTab] = useState<'PNL' | 'LORRIES' | 'SETTLEMENTS' | 'RETURNS' | 'ROUTES' | 'SALES' | 'FREE_ISSUES' | 'STOCK' | 'BALANCES' | 'PAYMENTS' | 'REPS'>(simpleMode ? 'SALES' : 'LORRIES');
+  useEffect(() => {
+    if (simpleMode) setActiveTab((t) => (['LORRIES', 'SETTLEMENTS', 'REPS'].includes(t) ? 'SALES' : t));
+  }, [simpleMode]);
   const [paymentsData, setPaymentsData] = useState<PaymentsReceivedReport | null>(null);
   const paymentsPanelRef = useRef<PaymentsReceivedPanelHandle>(null);
   const [loading, setLoading] = useState(false);
@@ -616,10 +621,10 @@ export const Reports: React.FC<ReportsProps> = ({ isActive, onViewInvoice, onEdi
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4 border-b border-slate-200/80 pb-4 sm:pb-6 print:hidden">
         <div>
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#1D1D1F]">
-            Reports & Fleet Audit
+            {simpleMode ? 'Reports' : 'Reports & Fleet Audit'}
           </h1>
           <p className="text-slate-500 text-xs sm:text-sm mt-0.5 sm:mt-1">
-            Reconciliation sheets for 3 lorries, route analysis, driver bills, and warehouse stock flow.
+            {simpleMode ? 'Sales, returns, stock movements, receivables and payments.' : 'Reconciliation sheets for 3 lorries, route analysis, driver bills, and warehouse stock flow.'}
           </p>
         </div>
 
@@ -651,34 +656,34 @@ export const Reports: React.FC<ReportsProps> = ({ isActive, onViewInvoice, onEdi
           >
             <TrendingUp className="w-3.5 h-3.5 text-emerald-600" /> Profit & Loss (P&L)
           </button>
-          <button
+          {!simpleMode && <button
             onClick={() => setActiveTab('LORRIES')}
             className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition whitespace-nowrap ${activeTab === 'LORRIES' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
               }`}
           >
             <Truck className="w-3.5 h-3.5 text-blue-600" /> Lorry Audit
-          </button>
-          <button
+          </button>}
+          {!simpleMode && <button
             onClick={() => setActiveTab('SETTLEMENTS')}
             className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition whitespace-nowrap ${activeTab === 'SETTLEMENTS' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
               }`}
           >
             <ClipboardCheck className="w-3.5 h-3.5 text-emerald-600" /> Settlements
-          </button>
+          </button>}
           <button
             onClick={() => setActiveTab('RETURNS')}
             className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition whitespace-nowrap ${activeTab === 'RETURNS' ? 'bg-white text-amber-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
               }`}
           >
-            <RotateCcw className="w-3.5 h-3.5 text-amber-600" /> Vehicle Returns
+            <RotateCcw className="w-3.5 h-3.5 text-amber-600" /> {simpleMode ? 'Returns' : 'Vehicle Returns'}
           </button>
-          <button
+          {!simpleMode && <button
             onClick={() => setActiveTab('REPS')}
             className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition whitespace-nowrap ${activeTab === 'REPS' ? 'bg-white text-blue-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'
               }`}
           >
             <Users className="w-3.5 h-3.5 text-blue-600" /> Sales Reps
-          </button>
+          </button>}
           <button
             onClick={() => setActiveTab('ROUTES')}
             className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition whitespace-nowrap ${activeTab === 'ROUTES' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
@@ -750,7 +755,7 @@ export const Reports: React.FC<ReportsProps> = ({ isActive, onViewInvoice, onEdi
                 {activeTab === 'RETURNS' && 'Vehicle-Wise Returns & Damage Goods Audit'}
                 {activeTab === 'REPS' && 'Sales Reps Quota Performance & Route Distribution Audit'}
                 {activeTab === 'ROUTES' && `${routeSummaries.length || 3} Routes Distribution Performance Analysis`}
-                {activeTab === 'SALES' && 'Daily Driver Sales Bills Log'}
+                {activeTab === 'SALES' && (simpleMode ? 'Sales and bills' : 'Daily Driver Sales Bills Log')}
                 {activeTab === 'STOCK' && 'Central Warehouse Stock Movements (Inbounds, Loads, Returns)'}
                 {activeTab === 'BALANCES' && 'Route Retail Customer Credit Statements'}
                 {activeTab === 'PAYMENTS' && 'Payments Received (Cash, Cheque & Bank)'}

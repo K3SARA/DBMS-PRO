@@ -145,7 +145,7 @@ export function build80mmEscPosReceipt(order: Order, settings?: SystemSettings |
   // 4. Customer Information
   addLine(dividerLine('-'));
   addBytes(COMMANDS.BOLD_ON);
-  addLine(`Customer: ${order.customer.name} [${order.customer.code}]`);
+  addLine(`Customer: ${order.customer.name}${order.customer.code ? ` [${order.customer.code}]` : ''}`);
   addBytes(COMMANDS.BOLD_OFF);
   if (order.customer.companyName) {
     addLine(`Shop: ${order.customer.companyName}`);

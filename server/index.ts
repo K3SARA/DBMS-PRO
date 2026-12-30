@@ -5,6 +5,7 @@ import * as path from 'path';
 import * as fs from 'fs';
 import { prisma } from './prisma';
 import { registerAssistantRoutes } from './assistant';
+import { registerDailyEntryRoutes, isDailyCashBill, clearDailyEntryTotals } from './dailyEntry';
 
 // The business runs on Sri Lanka time. Hosted servers (Railway) run on UTC, which put "today",
 // "this month" and day-by-day report rows 5h30m out. Pin the clock unless TZ is set explicitly.
@@ -80,6 +81,18 @@ async function freeOrderNumber(db: any, wanted: string): Promise<string> {
     if (/^\d+$/.test(rest)) max = Math.max(max, parseInt(rest, 10));
   }
   return prefix + String(max + 1).padStart(width, '0');
+}
+// Next free receipt number of today's series. Counting today's receipts gave a number already used
+// once a receipt was backdated (yesterday's cheques entered today) or deleted.
+async function nextReceiptNumber(db: any): Promise<string> {
+  const prefix = `RCPT-${localYmd(new Date()).replace(/-/g, '')}-`;
+  const taken = await db.customerPayment.findMany({ where: { receiptNumber: { startsWith: prefix } }, select: { receiptNumber: true } });
+  let max = 0;
+  for (const p of taken) {
+    const n = parseInt(p.receiptNumber.slice(prefix.length), 10);
+    if (Number.isFinite(n)) max = Math.max(max, n);
+  }
+  return prefix + String(max + 1).padStart(4, '0');
 }
 const assertQtyAllowed = (product: { name: string; unit?: string | null }, ...qtys: number[]) => {
   if (allowsDecimalQty(product.unit)) return;
@@ -216,7 +229,9 @@ const defaultSettings = {
   invoiceFooterNote: 'Goods received in fresh & satisfactory condition. Thank you for your business!',
   defaultCurrency: 'LKR',
   defaultCreditLimit: 50000,
-  lowStockThreshold: 10
+  lowStockThreshold: 10,
+  // Office-only menu: hides lorries, rep tools, manufacturing and HR (nothing is deleted)
+  simpleMode: true
 };
 
 // Settings live in the database (AppSetting "system"). The old settings.json is only read once, to
@@ -937,6 +952,7 @@ app.post('/api/backup/import', async (req: Request, res: Response) => {
 
     console.log('[Backup Restore] Purging existing local tables before restoring cloud snapshot...');
     // Clean existing tables in reverse foreign-key dependency order to prevent duplicate code collisions
+    await clearDailyEntryTotals();
     await prisma.billPaymentAllocation.deleteMany();
     await prisma.customerPayment.deleteMany();
     await prisma.orderReturn.deleteMany();
@@ -1681,6 +1697,7 @@ app.post('/api/backup/import', async (req: Request, res: Response) => {
 // Purge all demo/transactional data and retain only default admin account
 app.post('/api/database/wipe-all', async (_req: Request, res: Response) => {
   try {
+    await clearDailyEntryTotals();
     await prisma.billPaymentAllocation.deleteMany();
     await prisma.customerPayment.deleteMany();
     await prisma.orderReturn.deleteMany();
@@ -3602,14 +3619,7 @@ app.post('/api/lorries/:id/bills', async (req: Request, res: Response) => {
 
       // 3.1 If paid by Cheque, record a CustomerPayment so Cheque Management can track & clear it
       if (isCheque && netTotal > 0) {
-        const startOfToday = new Date();
-        startOfToday.setHours(0, 0, 0, 0);
-        const endOfToday = new Date();
-        endOfToday.setHours(23, 59, 59, 999);
-        const countTodayRcpt = await tx.customerPayment.count({
-          where: { createdAt: { gte: startOfToday, lte: endOfToday } }
-        });
-        const rcptNum = `RCPT-${todayStr}-${(countTodayRcpt + 1).toString().padStart(4, '0')}`;
+        const rcptNum: string = await nextReceiptNumber(tx);
 
         const chqPayment = await tx.customerPayment.create({
           data: {
@@ -3661,10 +3671,6 @@ app.post('/api/lorries/:id/bills', async (req: Request, res: Response) => {
       const settledReceipts: any[] = [];
 
       if (Array.isArray(settlePreviousBills) && settlePreviousBills.length > 0) {
-        const startOfToday = new Date();
-        startOfToday.setHours(0, 0, 0, 0);
-        const endOfToday = new Date();
-        endOfToday.setHours(23, 59, 59, 999);
 
         for (const prevBill of settlePreviousBills) {
           const prevPayAmount = parseFloat(prevBill.amount);
@@ -3682,10 +3688,7 @@ app.post('/api/lorries/:id/bills', async (req: Request, res: Response) => {
           const applyAmt = Math.min(prevPayAmount, currentBal);
           if (applyAmt <= 0) continue;
 
-          const countTodayRcpt = await tx.customerPayment.count({
-            where: { createdAt: { gte: startOfToday, lte: endOfToday } }
-          });
-          const rcptNum: string = `RCPT-${todayStr}-${(countTodayRcpt + settledReceipts.length + 1).toString().padStart(4, '0')}`;
+          const rcptNum: string = await nextReceiptNumber(tx);
 
           const prevMethod = prevBill.paymentMethod || 'CASH';
 
@@ -4378,23 +4381,7 @@ app.post('/api/customers/:id/payments', async (req: Request, res: Response) => {
       include: { route: true }
     });
 
-    // Generate unique receipt number: RCPT-YYYYMMDD-XXXX
-    const today = new Date();
-    const dateStr = localYmd(today).replace(/-/g, '');
-    const startOfToday = new Date(today);
-    startOfToday.setHours(0, 0, 0, 0);
-    const endOfToday = new Date(today);
-    endOfToday.setHours(23, 59, 59, 999);
-
-    const countToday = await prisma.customerPayment.count({
-      where: {
-        createdAt: {
-          gte: startOfToday,
-          lte: endOfToday
-        }
-      }
-    });
-    const receiptNumber = `RCPT-${dateStr}-${(countToday + 1).toString().padStart(4, '0')}`;
+    const receiptNumber = await nextReceiptNumber(prisma);
 
     // Execute in transaction: create payment receipt, create allocations, update bill balances, decrement customer balance
     const result = await prisma.$transaction(async (tx) => {
@@ -5103,6 +5090,7 @@ app.post('/api/orders', async (req: Request, res: Response) => {
       let totalBilledUnits = 0;
       let totalFreeUnits = 0;
       const orderItemsToCreate = [];
+      const outboundMovementIds: string[] = [];
 
       if (Array.isArray(items)) {
         for (const item of items) {
@@ -5156,7 +5144,7 @@ app.post('/api/orders', async (req: Request, res: Response) => {
           });
 
           if (deductFromRegular > 0) {
-            await tx.stockMovement.create({
+            outboundMovementIds.push((await tx.stockMovement.create({
               data: {
                 productId: product.id,
                 type: 'OUTBOUND',
@@ -5164,11 +5152,11 @@ app.post('/api/orders', async (req: Request, res: Response) => {
                 isFreeIssue: false,
                 notes: `Counter sales bill order (Regular stock)`
               }
-            });
+            })).id);
           }
 
           if (deductFromFree > 0) {
-            await tx.stockMovement.create({
+            outboundMovementIds.push((await tx.stockMovement.create({
               data: {
                 productId: product.id,
                 type: 'OUTBOUND',
@@ -5176,7 +5164,7 @@ app.post('/api/orders', async (req: Request, res: Response) => {
                 isFreeIssue: true,
                 notes: `Promotional free issue issued on counter sales (Cost: Rs. 0.00)`
               }
-            });
+            })).id);
           }
         }
       }
@@ -5365,14 +5353,7 @@ app.post('/api/orders', async (req: Request, res: Response) => {
 
       // If paid by Cheque, create CustomerPayment for Cheque Management
       if (isCheque && netTotal > 0) {
-        const startOfToday = new Date();
-        startOfToday.setHours(0, 0, 0, 0);
-        const endOfToday = new Date();
-        endOfToday.setHours(23, 59, 59, 999);
-        const countTodayRcpt = await tx.customerPayment.count({
-          where: { createdAt: { gte: startOfToday, lte: endOfToday } }
-        });
-        const rcptNum = `RCPT-${todayStr}-${(countTodayRcpt + 1).toString().padStart(4, '0')}`;
+        const rcptNum: string = await nextReceiptNumber(tx);
 
         const chqPayment = await tx.customerPayment.create({
           data: {
@@ -5401,19 +5382,11 @@ app.post('/api/orders', async (req: Request, res: Response) => {
         });
       }
 
-      // Record Stock Movement Outbound
-      for (const item of orderItemsToCreate) {
-        const totalOut = item.quantity + (item.freeQuantity || 0);
-        await tx.stockMovement.create({
-          data: {
-            productId: item.productId,
-            type: 'OUTBOUND',
-            quantity: -totalOut,
-            referenceId: createdOrder.orderNumber,
-            notes: `Counter Sale ${createdOrder.orderNumber} to ${customer.name}${item.freeQuantity ? ` (${item.freeQuantity} free promo)` : ''}`
-          }
-        });
-      }
+      // The stock movements were written above; now that the bill has its number, link them to it
+      await tx.stockMovement.updateMany({
+        where: { id: { in: outboundMovementIds } },
+        data: { referenceId: createdOrder.orderNumber }
+      });
 
       // If credit given and customer is an account holder
       if (customer.code !== 'WALK-IN') {
@@ -5439,10 +5412,6 @@ app.post('/api/orders', async (req: Request, res: Response) => {
       // Settle previous bills if provided for warehouse direct customer
       const settledReceipts: any[] = [];
       if (Array.isArray(settlePreviousBills) && settlePreviousBills.length > 0 && customer.code !== 'WALK-IN') {
-        const startOfToday = new Date();
-        startOfToday.setHours(0, 0, 0, 0);
-        const endOfToday = new Date();
-        endOfToday.setHours(23, 59, 59, 999);
 
         for (const prevBill of settlePreviousBills) {
           const prevPayAmount = parseFloat(prevBill.amount);
@@ -5458,10 +5427,7 @@ app.post('/api/orders', async (req: Request, res: Response) => {
           const applyAmt = Math.min(prevPayAmount, currentBal);
           if (applyAmt <= 0) continue;
 
-          const countTodayRcpt = await tx.customerPayment.count({
-            where: { createdAt: { gte: startOfToday, lte: endOfToday } }
-          });
-          const rcptNum: string = `RCPT-${todayStr}-${(countTodayRcpt + settledReceipts.length + 1).toString().padStart(4, '0')}`;
+          const rcptNum: string = await nextReceiptNumber(tx);
 
           const paymentReceipt: any = await tx.customerPayment.create({
             data: {
@@ -5546,6 +5512,7 @@ app.put('/api/orders/:id/edit', async (req: Request, res: Response) => {
         include: { items: true, customer: true, lorry: true, allocations: { select: { id: true, amount: true, payment: { select: { chequeStatus: true } } } } }
       });
       if (existing.status === 'CANCELLED') throw new Error('Cancelled bills cannot be edited.');
+      if (isDailyCashBill(existing)) throw new Error('This is the cash bill of a whole day. Change it on the Daily Entry page.');
       const wantsPaymentChange = paidAtBilling !== undefined && paidAtBilling !== null && paidAtBilling !== '';
       if (wantsPaymentChange && existing.paymentMethod === 'CHEQUE') {
         throw new Error('This bill was paid by cheque. Its payment cannot be switched to cash or credit here; void or bounce the cheque instead.');
@@ -6184,6 +6151,8 @@ const withBillingSplit = (o: any) => {
   const split = splitBillAtBilling({ ...o, allocations: allocations || [] });
   return {
     ...rest,
+    // The cash bill of a whole day belongs to no customer
+    ...(o.customer && o.orderNumber && isDailyCashBill(o) ? { customer: { ...o.customer, name: 'Cash Sales (whole day)' } } : {}),
     paidAtBilling: split.paid,
     cashAtBilling: o.paymentMethod === 'CHEQUE' ? 0 : split.paid,
     creditAtBilling: split.credit,
@@ -7894,7 +7863,7 @@ app.get('/api/reports/free-issues', async (req: Request, res: Response) => {
             orderNumber: order.orderNumber,
             paperBillNumber: order.paperBillNumber || null,
             date: order.createdAt.toISOString(),
-            customerName: order.customer?.name || 'Walk-in Customer',
+            customerName: isDailyCashBill(order) ? 'Cash Sales (whole day)' : order.customer?.name || 'Walk-in Customer',
             customerCode: order.customer?.code || '',
             lorryNumber: order.lorry?.vehicleNumber || 'Warehouse Counter',
             paidQty,
@@ -10250,6 +10219,7 @@ app.get('/api/rep-locations', async (_req: Request, res: Response) => {
 });
 
 // In-app assistant (admins only), built in: no AI service or API key
+registerDailyEntryRoutes(app, { parseQty, roundQty, roundMoney, localYmd, assertQtyAllowed, withBillingSplit, isBillTimeCheque });
 registerAssistantRoutes(app, { prisma, localYmd, splitBillAtBilling, computeLoadingTotals, isBillTimeCheque, textMatch, computeProfitAndLoss, settlementSummary });
 
 // ========================================================
