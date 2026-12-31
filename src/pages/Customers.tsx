@@ -27,14 +27,16 @@ import { useLiveRefresh } from '../hooks/useLiveRefresh';
 interface CustomersProps {
   onViewInvoice?: (order: Order) => void;
   isActive?: boolean;
+  onNavigate?: (tab: string) => void;
 }
 
-export const Customers: React.FC<CustomersProps> = ({ onViewInvoice: _onViewInvoice, isActive }) => {
+export const Customers: React.FC<CustomersProps> = ({ onViewInvoice: _onViewInvoice, isActive, onNavigate }) => {
   const { formatMoney } = useCurrency();
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [routes, setRoutes] = useState<Route[]>([]);
   const [selectedRouteId, setSelectedRouteId] = useState<string>('ALL');
-  const [, setLoading] = useState(true);
+  const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [search, setSearch] = useState('');
 
   // Modals & History drawer
@@ -75,8 +77,10 @@ export const Customers: React.FC<CustomersProps> = ({ onViewInvoice: _onViewInvo
       setCustomers(custList);
       setRoutes(routeList);
       setUnassignedCount(Array.isArray(unassignedList) ? unassignedList.length : 0);
+      setLoadFailed(false);
     } catch (err) {
       console.error('Failed to load customers', err);
+      setLoadFailed(true);
     } finally {
       setLoading(false);
     }
@@ -175,6 +179,45 @@ export const Customers: React.FC<CustomersProps> = ({ onViewInvoice: _onViewInvo
       alert(err.response?.data?.error || err.message || 'Failed to void payment.');
     }
   };
+
+  const emptyState = (() => {
+    if (loadFailed) {
+      return {
+        icon: AlertTriangle,
+        title: 'Could not load customers',
+        text: 'Check that the server is running and you are connected, then try again.',
+        action: { label: 'Try again', onClick: loadData }
+      };
+    }
+    if (search.trim() || selectedRouteId !== 'ALL') {
+      return {
+        icon: Search,
+        title: 'No customers found',
+        text: search.trim() ? `Nothing matches "${search.trim()}"${selectedRouteId !== 'ALL' ? ' on this route' : ''}.` : 'There are no customers on this route.',
+        action: {
+          label: 'Show all customers',
+          onClick: () => {
+            setSearch('');
+            setSelectedRouteId('ALL');
+          }
+        }
+      };
+    }
+    if (routes.length === 0) {
+      return {
+        icon: Compass,
+        title: 'Add a route first',
+        text: 'Every customer belongs to a route, the area where you deliver. Add one in Settings, then come back to add customers.',
+        action: onNavigate && { label: 'Go to Settings', onClick: () => onNavigate('settings') }
+      };
+    }
+    return {
+      icon: Building2,
+      title: 'No customers yet',
+      text: 'Add the customers who buy on credit or by cheque. You can also enter what they already owe.',
+      action: { label: 'Register Client', onClick: openAddModal }
+    };
+  })();
 
   // Customers in advance (negative balance) don't reduce what others owe
   const totalOutstandingAll = customers.reduce((sum, c) => sum + Math.max(0, c.outstandingBalance || 0), 0);
@@ -315,6 +358,27 @@ export const Customers: React.FC<CustomersProps> = ({ onViewInvoice: _onViewInvo
           ))}
         </div>
       </div>
+
+      {customers.length === 0 && loading && (
+        <p className="py-16 text-center text-sm text-slate-500">Loading customers...</p>
+      )}
+      {customers.length === 0 && !loading && (
+        <div className="bg-white rounded-2xl sm:rounded-3xl border border-slate-200/80 shadow-2xs px-6 py-14 sm:py-20 flex flex-col items-center text-center">
+          <div className="w-12 h-12 rounded-2xl bg-slate-100 text-slate-500 flex items-center justify-center">
+            <emptyState.icon className="w-6 h-6" />
+          </div>
+          <h2 className="mt-4 text-base font-semibold text-slate-900">{emptyState.title}</h2>
+          <p className="mt-1 text-sm text-slate-500 max-w-sm break-words">{emptyState.text}</p>
+          {emptyState.action && (
+            <button
+              onClick={emptyState.action.onClick}
+              className="mt-5 px-4 py-2.5 bg-[#0071E3] hover:bg-blue-600 active:scale-[0.98] text-white font-semibold rounded-2xl shadow-sm transition text-xs"
+            >
+              {emptyState.action.label}
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Customer Cards Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-6">

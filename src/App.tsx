@@ -326,6 +326,7 @@ export const AppContent: React.FC = () => {
           <div className={currentTab === 'customers' ? '' : 'hidden'}>
             <Customers
               isActive={currentTab === 'customers'}
+              onNavigate={setCurrentTab}
               onViewInvoice={viewInvoice}
             />
           </div>
