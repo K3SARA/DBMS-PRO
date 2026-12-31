@@ -1,7 +1,7 @@
 import React, { useRef, useState, useEffect } from 'react';
 import { X, Printer, CheckCircle2 } from 'lucide-react';
 import { CustomerPayment, Customer, SystemSettings } from '../types';
-import dbmsProLogo from '../assets/dbms-pro-mark.png';
+import brandLogo from '../assets/rainbow-mark.png';
 import { useCurrency } from '../context/CurrencyContext';
 import { printReceiptElement } from '../utils/printHelper';
 import { SettingsService } from '../services/api';
@@ -71,19 +71,19 @@ export const CustomerReceiptModal: React.FC<CustomerReceiptModalProps> = ({
             <div className="text-center pb-2">
               <div className="flex justify-center mb-1.5">
                 <img
-                  src={dbmsProLogo}
-                  alt="DBMS Pro"
+                  src={brandLogo}
+                  alt="Rainbow Distributors"
                   className="w-14 h-14 object-contain rounded-full border border-black/10 shadow-2xs"
                 />
               </div>
               <h2 className="text-base font-black text-black uppercase tracking-tight leading-tight">
-                {companySettings?.companyName || 'DBMS Pro'}
+                {companySettings?.companyName || 'Rainbow Distributors'}
               </h2>
               <p className="text-[11px] text-black font-semibold leading-tight mt-0.5">
-                {companySettings?.address || 'Andiramada, Hiriwadunna'}
+                {companySettings?.address || '39/A, Delpitiya, Atabage, Gampola'}
               </p>
               <p className="text-[11px] text-black font-bold">
-                Tel: {companySettings?.phone || '0717874286 / 0717914437'}
+                Tel: {companySettings?.phone || '0776316971 / 0705332552'}
               </p>
             </div>
 

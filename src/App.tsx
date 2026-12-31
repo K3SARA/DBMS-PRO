@@ -41,7 +41,7 @@ import { Order, User } from './types';
 import { stopRepBackgroundTracking } from './services/backgroundLocation';
 import { OrderService, SettingsService, getAuthToken, setAuthToken } from './services/api';
 import { localYmd } from './utils/localDate';
-import dbmsProLogo from './assets/dbms-pro-mark.png';
+import brandLogo from './assets/rainbow-icon.png';
 import { useIdleLogout, isSessionExpired, markActivity, clearActivity } from './hooks/useIdleLogout';
 
 export const AppContent: React.FC = () => {
@@ -243,12 +243,12 @@ export const AppContent: React.FC = () => {
             </button>
             <div className="flex items-center gap-2.5">
               <img
-                src={dbmsProLogo}
-                alt="DBMS Pro"
-                className="w-8 h-8 rounded-full object-contain border border-slate-200/80 shadow-2xs"
+                src={brandLogo}
+                alt="Rainbow Distributors"
+                className="w-8 h-8 rounded-lg object-contain"
               />
               <span className="font-bold text-slate-900 text-base tracking-tight">
-                DBMS Pro
+                Rainbow Distributors
               </span>
             </div>
           </div>

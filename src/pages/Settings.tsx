@@ -38,11 +38,11 @@ export const Settings: React.FC<SettingsProps> = ({ isActive }) => {
   const [lorries, setLorries] = useState<Lorry[]>([]);
   const [routes, setRoutes] = useState<Route[]>([]);
   const [settings, setSettings] = useState<SystemSettings>({
-    companyName: 'DBMS Pro',
+    companyName: 'Rainbow Distributors',
     tagline: 'Fast Reliable Delivery',
-    phone: '0717874286 / 0717914437',
+    phone: '0776316971 / 0705332552',
     email: 'distribution@example.com',
-    address: 'Andiramada, Hiriwadunna',
+    address: '39/A, Delpitiya, Atabage, Gampola',
     registrationNumber: '',
     invoiceFooterNote: 'Goods received in fresh & satisfactory condition. Thank you for your business!',
     defaultCurrency: 'LKR',
@@ -878,8 +878,8 @@ export const Settings: React.FC<SettingsProps> = ({ isActive }) => {
             <span>
               <span className="text-base font-bold text-slate-900 block">Simple menu</span>
               <span className="text-sm text-slate-600">
-                Shows only daily entry, customers, cheques, stock and reports. Lorry loading, settlement, live map,
-                manufacturing, HR and expenses are hidden, not deleted. Save the settings to apply.
+                Shows only daily entry, customers, cheques, stock, expenses and reports. Lorry loading, settlement, live map,
+                manufacturing and HR are hidden, not deleted. Save the settings to apply.
               </span>
             </span>
           </label>

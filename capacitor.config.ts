@@ -2,7 +2,7 @@ import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
   appId: 'com.dbmspro.repbilling',
-  appName: 'DBMS Pro Rep Billing',
+  appName: 'Rainbow Distributors Rep Billing',
   webDir: 'dist'
 };
 

@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import { ReceiptPrintSettingsModal } from './ReceiptPrintSettingsPanel';
 import { Order, Lorry, User, SystemSettings, Expense } from '../types';
-import dbmsProLogo from '../assets/dbms-pro-mark.png';
+import brandLogo from '../assets/rainbow-mark.png';
 import { useCurrency } from '../context/CurrencyContext';
 import { SettingsService } from '../services/api';
 import {
@@ -350,20 +350,20 @@ export const RepBillsSummaryModal: React.FC<RepBillsSummaryModalProps> = ({
             <div className="text-center space-y-1 pb-2">
               <div className="flex justify-center mb-1">
                 <img
-                  src={dbmsProLogo}
-                  alt="DBMS Pro"
+                  src={brandLogo}
+                  alt="Rainbow Distributors"
                   className="w-16 h-16 object-contain mx-auto rounded-full border border-slate-200/60 shadow-2xs print:border-none"
                 />
               </div>
 
               <h2 className="text-base sm:text-lg font-black tracking-wider uppercase text-black leading-tight">
-                {companySettings?.companyName || 'DBMS Pro'}
+                {companySettings?.companyName || 'Rainbow Distributors'}
               </h2>
               <p className="text-[11.5px] sm:text-[12px] text-black font-semibold leading-tight">
-                {companySettings?.address || 'Andiramada, Hiriwadunna'}
+                {companySettings?.address || '39/A, Delpitiya, Atabage, Gampola'}
               </p>
               <p className="text-[11.5px] sm:text-[12px] text-black font-bold">
-                Tel: {companySettings?.phone || '0717874286 / 0717914437'}
+                Tel: {companySettings?.phone || '0776316971 / 0705332552'}
               </p>
               {companySettings?.registrationNumber && (
                 <p className="text-[10.5px] text-black font-medium">

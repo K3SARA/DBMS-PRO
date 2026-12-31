@@ -240,11 +240,11 @@ app.get('/api/health', (_req, res) => {
 const SETTINGS_FILE = path.join(__dirname, '../settings.json');
 
 const defaultSettings = {
-  companyName: 'DBMS Pro',
+  companyName: 'Rainbow Distributors',
   tagline: 'Fast Reliable Delivery',
-  phone: '0717874286 / 0717914437',
+  phone: '0776316971 / 0705332552',
   email: 'distribution@example.com',
-  address: 'Andiramada, Hiriwadunna',
+  address: '39/A, Delpitiya, Atabage, Gampola',
   registrationNumber: '',
   invoiceFooterNote: 'Goods received in fresh & satisfactory condition. Thank you for your business!',
   defaultCurrency: 'LKR',
@@ -255,6 +255,22 @@ const defaultSettings = {
   // First month of the financial year on the balance sheet (4 = April)
   financialYearStartMonth: 4
 };
+
+// Company details shipped before the rebrand. Saved settings that still hold them get the new ones;
+// anything the office typed in itself is left alone.
+const oldBrandDetails = {
+  companyName: 'DBMS Pro',
+  phone: '0717874286 / 0717914437',
+  address: 'Andiramada, Hiriwadunna'
+};
+
+function withCurrentBrand<T extends Record<string, any>>(settings: T): T {
+  const updated: Record<string, any> = { ...settings };
+  for (const [key, old] of Object.entries(oldBrandDetails)) {
+    if (updated[key] === old) updated[key] = defaultSettings[key as keyof typeof oldBrandDetails];
+  }
+  return updated as T;
+}
 
 // Settings live in the database (AppSetting "system"). The old settings.json is only read once, to
 // carry over values saved before this change: it is part of the app files, so it was replaced by the
@@ -277,11 +293,11 @@ async function getSettings(): Promise<typeof defaultSettings> {
   try {
     const row = await prisma.appSetting.findUnique({ where: { key: 'system' } });
     if (row) {
-      settingsCache = { ...defaultSettings, ...JSON.parse(row.value) };
+      settingsCache = withCurrentBrand({ ...defaultSettings, ...JSON.parse(row.value) });
       return settingsCache!;
     }
     // First start after the upgrade: keep whatever the old settings file had
-    const seeded = readSettingsFile();
+    const seeded = withCurrentBrand(readSettingsFile());
     await prisma.appSetting.create({ data: { key: 'system', value: JSON.stringify(seeded) } });
     settingsCache = seeded;
     return seeded;
@@ -846,7 +862,7 @@ app.get('/api/backup/export', async (_req: Request, res: Response) => {
 
     const backupPayload = {
       version: '1.0.0',
-      system: 'DBMS Pro Enterprise',
+      system: 'Rainbow Distributors',
       exportedAt: new Date().toISOString(),
       counts: {
         users: users.length,
@@ -946,7 +962,7 @@ app.post('/api/backup/import', async (req: Request, res: Response) => {
 
     // 0. Settings
     if (settings) {
-      await saveSettings(settings);
+      await saveSettings(withCurrentBrand(settings));
     }
 
     console.log('[Backup Restore] Purging existing local tables before restoring cloud snapshot...');

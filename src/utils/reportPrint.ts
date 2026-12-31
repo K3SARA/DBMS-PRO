@@ -60,12 +60,12 @@ async function getCompany() {
   try {
     const s: any = await SettingsService.get();
     cachedCompany = {
-      name: s?.companyName || 'DBMS Pro',
+      name: s?.companyName || 'Rainbow Distributors',
       address: s?.address,
       phone: s?.phone
     };
   } catch {
-    cachedCompany = { name: 'DBMS Pro' };
+    cachedCompany = { name: 'Rainbow Distributors' };
   }
   return cachedCompany;
 }

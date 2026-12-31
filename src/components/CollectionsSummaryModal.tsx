@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { X, Printer, Bluetooth, Wallet, Check, Loader2, SlidersHorizontal } from 'lucide-react';
 import { ReceiptPrintSettingsModal } from './ReceiptPrintSettingsPanel';
 import { CustomerPayment, Lorry, User, SystemSettings } from '../types';
-import dbmsProLogo from '../assets/dbms-pro-mark.png';
+import brandLogo from '../assets/rainbow-mark.png';
 import { useCurrency } from '../context/CurrencyContext';
 import { SettingsService } from '../services/api';
 import { printCollectionsSummaryToBluetooth } from '../utils/bluetoothPrinter';
@@ -171,17 +171,17 @@ export const CollectionsSummaryModal: React.FC<CollectionsSummaryModalProps> = (
           <div className="receipt-80mm max-w-[340px] w-full mx-auto bg-white p-4 shadow-sm border border-slate-200 rounded-2xl text-black font-mono text-[13px] leading-snug select-text print:shadow-none print:border-none print:p-0 print:m-0 print:max-w-full print:w-full print:rounded-none">
             <div className="text-center space-y-1 pb-2">
               <img
-                src={dbmsProLogo}
-                alt="DBMS Pro"
+                src={brandLogo}
+                alt="Rainbow Distributors"
                 className="w-16 h-16 object-contain mx-auto rounded-full border border-slate-200/60 print:border-none"
               />
               <h2 className="text-base sm:text-lg font-black tracking-wider uppercase leading-tight">
-                {companySettings?.companyName || 'DBMS Pro'}
+                {companySettings?.companyName || 'Rainbow Distributors'}
               </h2>
               <p className="text-[12px] font-semibold leading-tight">
-                {companySettings?.address || 'Andiramada, Hiriwadunna'}
+                {companySettings?.address || '39/A, Delpitiya, Atabage, Gampola'}
               </p>
-              <p className="text-[12px] font-bold">Tel: {companySettings?.phone || '0717874286 / 0717914437'}</p>
+              <p className="text-[12px] font-bold">Tel: {companySettings?.phone || '0776316971 / 0705332552'}</p>
             </div>
 
             <div className="border-t-2 border-black my-1.5" />

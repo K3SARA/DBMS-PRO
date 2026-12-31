@@ -21,9 +21,9 @@ const SAMPLE_ID = 'receipt-print-settings-sample';
 const SampleReceipt: React.FC = () => (
   <div className="receipt-80mm text-black font-mono text-[13px] leading-snug">
     <div className="text-center space-y-0.5 pb-1.5">
-      <h2 className="text-base font-black tracking-wider uppercase leading-tight">DBMS Pro</h2>
-      <p className="text-[11.5px] font-semibold leading-tight">Andiramada, Hiriwadunna</p>
-      <p className="text-[11.5px] font-bold">Tel: 0717874286 / 0717914437</p>
+      <h2 className="text-base font-black tracking-wider uppercase leading-tight">Rainbow Distributors</h2>
+      <p className="text-[11.5px] font-semibold leading-tight">39/A, Delpitiya, Atabage, Gampola</p>
+      <p className="text-[11.5px] font-bold">Tel: 0776316971 / 0705332552</p>
     </div>
     <div className="border-t-2 border-black my-1.5" />
     <div className="text-center font-black text-xs py-0.5 tracking-wider uppercase">*** SALES REP BILLS SUMMARY ***</div>

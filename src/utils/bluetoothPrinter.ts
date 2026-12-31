@@ -107,12 +107,12 @@ export function build80mmEscPosReceipt(order: Order, settings?: SystemSettings |
   addBytes(COMMANDS.ALIGN_CENTER);
   addBytes(COMMANDS.DOUBLE_SIZE);
   addBytes(COMMANDS.BOLD_ON);
-  addLine(settings?.companyName || 'DBMS Pro');
+  addLine(settings?.companyName || 'Rainbow Distributors');
   addBytes(COMMANDS.NORMAL_SIZE);
   addBytes(COMMANDS.BOLD_OFF);
 
-  addLine(settings?.address || 'Andiramada, Hiriwadunna');
-  addLine(`Tel: ${settings?.phone || '0717874286 / 0717914437'}`);
+  addLine(settings?.address || '39/A, Delpitiya, Atabage, Gampola');
+  addLine(`Tel: ${settings?.phone || '0776316971 / 0705332552'}`);
   if (settings?.registrationNumber) {
     addLine(`Reg/VAT: ${settings.registrationNumber}`);
   }
@@ -349,12 +349,12 @@ export function build80mmEscPosBillsSummary(
   addBytes(COMMANDS.ALIGN_CENTER);
   addBytes(COMMANDS.DOUBLE_SIZE);
   addBytes(COMMANDS.BOLD_ON);
-  addLine(settings?.companyName || 'DBMS Pro');
+  addLine(settings?.companyName || 'Rainbow Distributors');
   addBytes(COMMANDS.NORMAL_SIZE);
   addBytes(COMMANDS.BOLD_OFF);
 
-  addLine(settings?.address || 'Andiramada, Hiriwadunna');
-  addLine(`Tel: ${settings?.phone || '0717874286 / 0717914437'}`);
+  addLine(settings?.address || '39/A, Delpitiya, Atabage, Gampola');
+  addLine(`Tel: ${settings?.phone || '0776316971 / 0705332552'}`);
   if (settings?.registrationNumber) {
     addLine(`Reg/VAT: ${settings.registrationNumber}`);
   }
@@ -670,11 +670,11 @@ export function build80mmEscPosCollectionsSummary(
   addBytes(COMMANDS.ALIGN_CENTER);
   addBytes(COMMANDS.DOUBLE_SIZE);
   addBytes(COMMANDS.BOLD_ON);
-  addLine(settings?.companyName || 'DBMS Pro');
+  addLine(settings?.companyName || 'Rainbow Distributors');
   addBytes(COMMANDS.NORMAL_SIZE);
   addBytes(COMMANDS.BOLD_OFF);
-  addLine(settings?.address || 'Andiramada, Hiriwadunna');
-  addLine(`Tel: ${settings?.phone || '0717874286 / 0717914437'}`);
+  addLine(settings?.address || '39/A, Delpitiya, Atabage, Gampola');
+  addLine(`Tel: ${settings?.phone || '0776316971 / 0705332552'}`);
 
   addLine(dividerLine('='));
   addBytes(COMMANDS.BOLD_ON);
@@ -778,12 +778,12 @@ export function build80mmEscPosLorryLoading(
   addBytes(COMMANDS.ALIGN_CENTER);
   addBytes(COMMANDS.DOUBLE_SIZE);
   addBytes(COMMANDS.BOLD_ON);
-  addLine(settings?.companyName || 'DBMS Pro');
+  addLine(settings?.companyName || 'Rainbow Distributors');
   addBytes(COMMANDS.NORMAL_SIZE);
   addBytes(COMMANDS.BOLD_OFF);
 
-  addLine(settings?.address || 'Andiramada, Hiriwadunna');
-  addLine(`Tel: ${settings?.phone || '0717874286 / 0717914437'}`);
+  addLine(settings?.address || '39/A, Delpitiya, Atabage, Gampola');
+  addLine(`Tel: ${settings?.phone || '0776316971 / 0705332552'}`);
 
   addLine(dividerLine('='));
   addBytes(COMMANDS.BOLD_ON);
@@ -870,7 +870,7 @@ export function build80mmEscPosLorryLoading(
   // 7. Footer
   addBytes(COMMANDS.ALIGN_CENTER);
   addLine('*** VERIFIED FOR MORNING ROUTE ***');
-  addLine('DBMS Pro');
+  addLine('Rainbow Distributors');
   addLine(dividerLine('.'));
 
   // 8. Feed & Cut

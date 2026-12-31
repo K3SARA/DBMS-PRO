@@ -367,7 +367,7 @@ public class ThermalPrinterPlugin extends Plugin {
 
     @PluginMethod
     public void printCurrentPage(PluginCall call) {
-        String jobName = call.getString("jobName", "DBMS Pro Document");
+        String jobName = call.getString("jobName", "Rainbow Distributors Document");
         getActivity().runOnUiThread(() -> {
             try {
                 startSystemPrint(getBridge().getWebView(), jobName);

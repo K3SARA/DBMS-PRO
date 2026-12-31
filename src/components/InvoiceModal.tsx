@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import { ReceiptPrintSettingsModal } from './ReceiptPrintSettingsPanel';
 import { Order, SystemSettings } from '../types';
-import dbmsProLogo from '../assets/dbms-pro-mark.png';
+import brandLogo from '../assets/rainbow-mark.png';
 import { useCurrency } from '../context/CurrencyContext';
 import { SettingsService } from '../services/api';
 import {
@@ -267,24 +267,24 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
             <div className="receipt-80mm w-full max-w-[360px] mx-auto bg-white p-3.5 sm:p-4 shadow-sm border border-slate-300 rounded-xl text-black font-mono text-[13.5px] sm:text-[14px] leading-snug select-text print:max-w-none print:w-full print:border-none print:shadow-none print:rounded-none print:p-0 print:m-0 print:bg-white font-bold">
               {/* Receipt Logo & Header */}
               <div className="text-center space-y-1 pb-2">
-                {/* DBMS Pro Logo */}
+                {/* Rainbow Distributors Logo */}
                 <div className="flex justify-center mb-1.5">
                   <img
-                    src={dbmsProLogo}
-                    alt="DBMS Pro"
+                    src={brandLogo}
+                    alt="Rainbow Distributors"
                     className="w-16 h-16 sm:w-20 sm:h-20 object-contain mx-auto rounded-full border border-slate-300 shadow-2xs print:border-none"
                   />
                 </div>
 
                 <h2 className="text-base sm:text-lg font-black tracking-wider uppercase text-black leading-tight">
-                  {companySettings?.companyName || 'DBMS Pro'}
+                  {companySettings?.companyName || 'Rainbow Distributors'}
                 </h2>
 
                 <p className="text-xs sm:text-[13px] text-black font-bold leading-tight">
-                  {companySettings?.address || 'Andiramada, Hiriwadunna'}
+                  {companySettings?.address || '39/A, Delpitiya, Atabage, Gampola'}
                 </p>
                 <p className="text-xs sm:text-[13px] text-black font-black">
-                  Tel: {companySettings?.phone || '0717874286 / 0717914437'}
+                  Tel: {companySettings?.phone || '0776316971 / 0705332552'}
                 </p>
                 {companySettings?.registrationNumber && (
                   <p className="text-xs text-black font-bold">Reg/VAT: {companySettings.registrationNumber}</p>
@@ -524,19 +524,19 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({
                 <div className="text-left sm:text-right space-y-2">
                   <div className="flex items-center gap-3 sm:justify-end">
                     <img
-                      src={dbmsProLogo}
-                      alt="DBMS Pro"
+                      src={brandLogo}
+                      alt="Rainbow Distributors"
                       className="w-14 h-14 object-contain rounded-full border border-slate-300 shadow-2xs shrink-0"
                     />
                     <div>
                       <h3 className="font-black text-sm text-black">
-                        {companySettings?.companyName || 'DBMS Pro'}
+                        {companySettings?.companyName || 'Rainbow Distributors'}
                       </h3>
                       <p className="text-xs font-bold text-black">
-                        {companySettings?.address || 'Andiramada, Hiriwadunna'}
+                        {companySettings?.address || '39/A, Delpitiya, Atabage, Gampola'}
                       </p>
                       <p className="text-xs font-black text-black font-mono">
-                        Tel: {companySettings?.phone || '0717874286 / 0717914437'}
+                        Tel: {companySettings?.phone || '0776316971 / 0705332552'}
                       </p>
                     </div>
                   </div>

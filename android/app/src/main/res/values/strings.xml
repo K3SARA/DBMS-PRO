@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">DBMS Pro Rep Billing</string>
-    <string name="title_activity_main">DBMS Pro Rep Billing</string>
+    <string name="app_name">Rainbow Distributors Rep Billing</string>
+    <string name="title_activity_main">Rainbow Distributors Rep Billing</string>
     <string name="package_name">com.dbmspro.repbilling</string>
     <string name="custom_url_scheme">com.dbmspro.repbilling</string>
 </resources>

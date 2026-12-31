@@ -1,13 +1,13 @@
-; DBMS Pro - NSIS Setup Installer Script
+; Rainbow Distributors - NSIS Setup Installer Script
 Unicode True
 
 !include "MUI2.nsh"
 !include "FileFunc.nsh"
 
-Name "DBMS Pro"
-OutFile "..\release\DBMS Pro Setup 1.0.0.exe"
-InstallDir "$LOCALAPPDATA\Programs\DBMS Pro"
-InstallDirRegKey HKCU "Software\DBMSPro" "InstallDir"
+Name "Rainbow Distributors"
+OutFile "..\release\Rainbow Distributors Setup 1.0.0.exe"
+InstallDir "$LOCALAPPDATA\Programs\Rainbow Distributors"
+InstallDirRegKey HKCU "Software\RainbowDistributors" "InstallDir"
 RequestExecutionLevel user
 
 ; Icons
@@ -16,10 +16,10 @@ RequestExecutionLevel user
 
 ; Modern UI Settings
 !define MUI_ABORTWARNING
-!define MUI_WELCOMEPAGE_TITLE "Welcome to DBMS Pro Setup"
-!define MUI_WELCOMEPAGE_TEXT "This will install DBMS Pro on your computer.$\r$\n$\r$\nIt is recommended that you close all other applications before continuing.$\r$\n$\r$\nClick Next to continue."
-!define MUI_FINISHPAGE_RUN "$INSTDIR\DBMS Pro.exe"
-!define MUI_FINISHPAGE_RUN_TEXT "Launch DBMS Pro"
+!define MUI_WELCOMEPAGE_TITLE "Welcome to Rainbow Distributors Setup"
+!define MUI_WELCOMEPAGE_TEXT "This will install Rainbow Distributors on your computer.$\r$\n$\r$\nIt is recommended that you close all other applications before continuing.$\r$\n$\r$\nClick Next to continue."
+!define MUI_FINISHPAGE_RUN "$INSTDIR\Rainbow Distributors.exe"
+!define MUI_FINISHPAGE_RUN_TEXT "Launch Rainbow Distributors"
 
 ; Pages
 !insertmacro MUI_PAGE_WELCOME
@@ -35,10 +35,10 @@ RequestExecutionLevel user
 
 ; Version Info
 VIProductVersion "1.0.0.0"
-VIAddVersionKey "ProductName" "DBMS Pro"
-VIAddVersionKey "CompanyName" "DBMS Pro"
-VIAddVersionKey "LegalCopyright" "Copyright © 2026 DBMS Pro"
-VIAddVersionKey "FileDescription" "DBMS Pro Offline Setup"
+VIAddVersionKey "ProductName" "Rainbow Distributors"
+VIAddVersionKey "CompanyName" "Rainbow Distributors"
+VIAddVersionKey "LegalCopyright" "Copyright © 2026 Rainbow Distributors"
+VIAddVersionKey "FileDescription" "Rainbow Distributors Offline Setup"
 VIAddVersionKey "FileVersion" "1.0.0.0"
 VIAddVersionKey "ProductVersion" "1.0.0.0"
 
@@ -54,42 +54,42 @@ Section "Install" SecInstall
     SetOutPath "$INSTDIR"
     
     ; Write the installation path into the registry
-    WriteRegStr HKCU "Software\DBMSPro" "InstallDir" "$INSTDIR"
+    WriteRegStr HKCU "Software\RainbowDistributors" "InstallDir" "$INSTDIR"
     
     ; Create uninstaller
-    WriteUninstaller "$INSTDIR\Uninstall DBMS Pro.exe"
+    WriteUninstaller "$INSTDIR\Uninstall Rainbow Distributors.exe"
     
     ; Shortcuts in Start Menu
-    CreateDirectory "$SMPROGRAMS\DBMS Pro"
-    CreateShortcut "$SMPROGRAMS\DBMS Pro\DBMS Pro.lnk" "$INSTDIR\DBMS Pro.exe" "" "$INSTDIR\DBMS Pro.exe" 0
-    CreateShortcut "$SMPROGRAMS\DBMS Pro\Uninstall DBMS Pro.lnk" "$INSTDIR\Uninstall DBMS Pro.exe" "" "$INSTDIR\Uninstall DBMS Pro.exe" 0
+    CreateDirectory "$SMPROGRAMS\Rainbow Distributors"
+    CreateShortcut "$SMPROGRAMS\Rainbow Distributors\Rainbow Distributors.lnk" "$INSTDIR\Rainbow Distributors.exe" "" "$INSTDIR\Rainbow Distributors.exe" 0
+    CreateShortcut "$SMPROGRAMS\Rainbow Distributors\Uninstall Rainbow Distributors.lnk" "$INSTDIR\Uninstall Rainbow Distributors.exe" "" "$INSTDIR\Uninstall Rainbow Distributors.exe" 0
     
     ; Shortcut on Desktop
-    CreateShortcut "$DESKTOP\DBMS Pro.lnk" "$INSTDIR\DBMS Pro.exe" "" "$INSTDIR\DBMS Pro.exe" 0
+    CreateShortcut "$DESKTOP\Rainbow Distributors.lnk" "$INSTDIR\Rainbow Distributors.exe" "" "$INSTDIR\Rainbow Distributors.exe" 0
     
     ; Add/Remove Programs Registry Entries
-    WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\DBMSPro" "DisplayName" "DBMS Pro"
-    WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\DBMSPro" "DisplayVersion" "1.0.0"
-    WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\DBMSPro" "Publisher" "DBMS Pro"
-    WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\DBMSPro" "DisplayIcon" "$INSTDIR\DBMS Pro.exe,0"
-    WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\DBMSPro" "UninstallString" '"$INSTDIR\Uninstall DBMS Pro.exe"'
-    WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\DBMSPro" "QuietUninstallString" '"$INSTDIR\Uninstall DBMS Pro.exe" /S'
-    WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\DBMSPro" "NoModify" 1
-    WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\DBMSPro" "NoRepair" 1
+    WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\RainbowDistributors" "DisplayName" "Rainbow Distributors"
+    WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\RainbowDistributors" "DisplayVersion" "1.0.0"
+    WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\RainbowDistributors" "Publisher" "Rainbow Distributors"
+    WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\RainbowDistributors" "DisplayIcon" "$INSTDIR\Rainbow Distributors.exe,0"
+    WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\RainbowDistributors" "UninstallString" '"$INSTDIR\Uninstall Rainbow Distributors.exe"'
+    WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\RainbowDistributors" "QuietUninstallString" '"$INSTDIR\Uninstall Rainbow Distributors.exe" /S'
+    WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\RainbowDistributors" "NoModify" 1
+    WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\RainbowDistributors" "NoRepair" 1
 SectionEnd
 
 Section "Uninstall"
     ; Remove desktop shortcut
-    Delete "$DESKTOP\DBMS Pro.lnk"
+    Delete "$DESKTOP\Rainbow Distributors.lnk"
     
     ; Remove Start Menu shortcuts
-    Delete "$SMPROGRAMS\DBMS Pro\DBMS Pro.lnk"
-    Delete "$SMPROGRAMS\DBMS Pro\Uninstall DBMS Pro.lnk"
-    RMDir "$SMPROGRAMS\DBMS Pro"
+    Delete "$SMPROGRAMS\Rainbow Distributors\Rainbow Distributors.lnk"
+    Delete "$SMPROGRAMS\Rainbow Distributors\Uninstall Rainbow Distributors.lnk"
+    RMDir "$SMPROGRAMS\Rainbow Distributors"
     
     ; Remove registry keys
-    DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\DBMSPro"
-    DeleteRegKey HKCU "Software\DBMSPro"
+    DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\RainbowDistributors"
+    DeleteRegKey HKCU "Software\RainbowDistributors"
     
     ; Remove installed files and folder
     RMDir /r "$INSTDIR"

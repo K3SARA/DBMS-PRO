@@ -22,7 +22,7 @@ interface Step {
 
 const STEPS: Step[] = [
   {
-    tab: 'dashboard', title: 'Welcome to DBMS Pro',
+    tab: 'dashboard', title: 'Welcome to Rainbow Distributors',
     text: 'This short guide shows how to set up the app and enter your sales each day. It takes about a minute.'
   },
   {

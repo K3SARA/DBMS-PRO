@@ -232,7 +232,7 @@ public class LocationTrackingService extends Service implements LocationListener
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             NotificationChannel channel = new NotificationChannel(
                 CHANNEL_ID,
-                "DBMS Pro Live Route Tracking",
+                "Rainbow Distributors Live Route Tracking",
                 NotificationManager.IMPORTANCE_LOW
             );
             channel.setDescription("Keeps rep GPS location synced even when screen is off");
@@ -252,7 +252,7 @@ public class LocationTrackingService extends Service implements LocationListener
         PendingIntent pendingIntent = PendingIntent.getActivity(this, 0, openIntent, flags);
 
         return new NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("DBMS Pro Rep Tracking")
+            .setContentTitle("Rainbow Distributors Rep Tracking")
             .setContentText("Live fleet GPS active in background")
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentIntent(pendingIntent)

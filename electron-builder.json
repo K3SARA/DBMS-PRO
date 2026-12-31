@@ -1,7 +1,7 @@
 {
   "appId": "com.dbmspro.app",
-  "productName": "DBMS Pro",
-  "copyright": "Copyright © 2026 DBMS Pro",
+  "productName": "Rainbow Distributors",
+  "copyright": "Copyright © 2026 Rainbow Distributors",
   "electronDist": "node_modules/electron/dist",
   "directories": {
     "output": "release",

@@ -10,7 +10,7 @@ import { AuthService, DEFAULT_CLOUD_API_URL, setAuthToken } from '../services/ap
 import { User } from '../types';
 import loginBg from '../assets/login-bg.jpg';
 import jcoLogo from '../assets/jco-logo.png';
-import dbmsProLogo from '../assets/dbms-pro-logo.png';
+import brandLogo from '../assets/rainbow-logo.png';
 import { ChangePasswordForm } from '../components/ChangePasswordForm';
 import { SittingSanta } from '../components/SittingSanta';
 
@@ -91,12 +91,12 @@ export const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
         {/* Seasonal: Santa sitting on the card edge */}
         <SittingSanta width={96} style={{ right: 28 }} />
 
-        {/* DBMS Pro logo */}
+        {/* Rainbow Distributors logo */}
         <div className="flex justify-center mb-3">
           <img
-            src={dbmsProLogo}
-            alt="DBMS Pro"
-            className="w-32 h-32 sm:w-36 sm:h-36 object-contain select-none transition-transform hover:scale-105 duration-300"
+            src={brandLogo}
+            alt="Rainbow Distributors"
+            className="w-40 h-40 sm:w-48 sm:h-48 object-contain select-none transition-transform hover:scale-105 duration-300"
           />
         </div>
 
@@ -104,7 +104,7 @@ export const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
           {pendingLogin ? 'New password' : 'Log in'}
         </h1>
         <p className="text-[11px] text-slate-400 text-center mb-6 font-medium tracking-wide">
-          DBMS Pro
+          Rainbow Distributors
         </p>
 
         {/* Error Alert */}
@@ -267,7 +267,7 @@ export const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
 
       {/* Subtle bottom info */}
       <div className="absolute bottom-4 text-center text-[11px] text-slate-500 font-mono z-10">
-        DBMS Pro &bull; Powered by J&amp;co. Software Solutions
+        Rainbow Distributors &bull; Powered by J&amp;co. Software Solutions
       </div>
     </div>
   );

@@ -116,7 +116,7 @@ export async function printEscPosNative(
 export function installNativeWindowPrint(): void {
   if (!isNativeAndroid()) return;
   window.print = () => {
-    ThermalPrinter.printCurrentPage({ jobName: document.title || 'DBMS Pro Document' }).catch((err: any) => {
+    ThermalPrinter.printCurrentPage({ jobName: document.title || 'Rainbow Distributors Document' }).catch((err: any) => {
       alert(err?.message || 'Printing failed.');
     });
   };

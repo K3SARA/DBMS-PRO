@@ -1,4 +1,4 @@
-# Deploying DBMS Pro on Railway
+# Deploying Rainbow Distributors on Railway
 
 This guide walks you through hosting your distribution system on **[Railway](https://railway.app/)** with a cloud PostgreSQL database and high availability.
 
