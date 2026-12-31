@@ -335,6 +335,7 @@ export const DailyBillForm: React.FC<DailyBillFormProps> = ({ date, customers, p
       <CustomerModal
         customer={null}
         isOpen={showNewCustomer}
+        showOpeningBalance
         onClose={() => setShowNewCustomer(false)}
         onSaved={(c) => {
           setShowNewCustomer(false);

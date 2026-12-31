@@ -53,6 +53,7 @@ export const CustomerPaymentModal: React.FC<CustomerPaymentModalProps> = ({
   const [selectedLorryId, setSelectedLorryId] = useState<string>('');
   const [notes, setNotes] = useState<string>('');
   const [unpaidBills, setUnpaidBills] = useState<Order[]>([]);
+  const [chosenBillId, setChosenBillId] = useState<string | null>(null); // pay this bill instead of the oldest debt
 
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
@@ -75,6 +76,7 @@ export const CustomerPaymentModal: React.FC<CustomerPaymentModalProps> = ({
       setSelectedLorryId(defaultLorryId || '');
       setNotes('');
       setError(null);
+      setChosenBillId(null);
 
       if (customer) {
         CustomerService.getUnpaidBills(customer.id)
@@ -98,6 +100,7 @@ export const CustomerPaymentModal: React.FC<CustomerPaymentModalProps> = ({
     setActiveCustomer(cust);
     setIsChangingCustomer(false);
     setError(null);
+    setChosenBillId(null);
 
     CustomerService.getUnpaidBills(cust.id)
       .then(setUnpaidBills)
@@ -126,6 +129,11 @@ export const CustomerPaymentModal: React.FC<CustomerPaymentModalProps> = ({
   const outstanding = activeCustomer?.outstandingBalance || 0;
   const numAmount = parseFloat(amount) || 0;
   const remainingBalance = outstanding - numAmount;
+  const openingDue = activeCustomer?.openingDue || 0;
+  const dueOf = (b: Order) =>
+    b.balanceAmount !== undefined && b.balanceAmount > 0 ? b.balanceAmount : Math.max(0, b.netTotal - (b.paidAmount || 0));
+  // More than the chosen bill needs: pay oldest debt first instead
+  const chosenBill = unpaidBills.find((b) => b.id === chosenBillId && numAmount <= dueOf(b) + 0.009);
 
   const handleQuickAmount = (val: number) => {
     if (val < 0) val = 0;
@@ -174,7 +182,8 @@ export const CustomerPaymentModal: React.FC<CustomerPaymentModalProps> = ({
         reference: reference.trim() || undefined,
         notes: notes.trim() || undefined,
         collectedBy: collectedBy.trim() || undefined,
-        lorryId: selectedLorryId || undefined
+        lorryId: selectedLorryId || undefined,
+        allocations: chosenBill ? [{ orderId: chosenBill.id, amount: numAmount }] : undefined
       });
 
       onPaymentRecorded({
@@ -367,26 +376,49 @@ export const CustomerPaymentModal: React.FC<CustomerPaymentModalProps> = ({
           </div>
 
           {/* Section 2: Bill-to-Bill Knock-off Breakdown (Ultra minimal) */}
-          {unpaidBills.length > 0 && (
+          {(unpaidBills.length > 0 || openingDue > 0) && (
             <div className="p-4 bg-white border border-slate-200/90 rounded-2xl space-y-2.5 shadow-sm">
               <div className="flex items-center justify-between text-xs font-bold text-slate-700">
                 <span className="flex items-center gap-1.5">
                   <Receipt className="w-3.5 h-3.5 text-blue-600" />
-                  <span>Unsettled Bills ({unpaidBills.length})</span>
+                  <span>Unsettled Bills ({unpaidBills.length + (openingDue > 0 ? 1 : 0)})</span>
                 </span>
-                <span className="text-[11px] text-blue-600 font-semibold normal-case">FIFO auto-cleared</span>
+                <span className="text-[11px] text-blue-600 font-semibold normal-case">
+                  {chosenBill ? `Paying #${chosenBill.paperBillNumber || chosenBill.orderNumber}` : 'Oldest is paid first'}
+                </span>
               </div>
               <div className="space-y-1.5 max-h-36 overflow-y-auto pr-1">
+                {openingDue > 0 && (
+                  <div
+                    onClick={() => {
+                      setChosenBillId(null);
+                      handleQuickAmount(openingDue);
+                    }}
+                    className="cursor-pointer flex items-center justify-between px-2.5 py-1.5 bg-slate-50 rounded-xl border border-slate-200/80 hover:border-blue-400 hover:bg-blue-50/50 transition text-xs"
+                    title="Click to fill the opening balance"
+                  >
+                    <span className="font-bold text-slate-800">Opening balance</span>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="font-mono font-bold text-rose-600">{formatMoney(openingDue)}</span>
+                      <span className="text-[10px] font-bold text-blue-600 bg-blue-50 px-1.5 py-0.5 rounded border border-blue-200/60">
+                        Settle
+                      </span>
+                    </div>
+                  </div>
+                )}
                 {unpaidBills.map((b) => {
-                  const billDue: number = (b.balanceAmount !== undefined && b.balanceAmount > 0)
-                    ? b.balanceAmount
-                    : Math.max(0, b.netTotal - (b.paidAmount || 0));
+                  const billDue = dueOf(b);
                   return (
                     <div
                       key={b.id}
-                      onClick={() => handleQuickAmount(billDue)}
-                      className="cursor-pointer flex items-center justify-between px-2.5 py-1.5 bg-slate-50 rounded-xl border border-slate-200/80 hover:border-blue-400 hover:bg-blue-50/50 transition text-xs"
-                      title="Click to fill this bill's due amount"
+                      onClick={() => {
+                        setChosenBillId(b.id);
+                        handleQuickAmount(billDue);
+                      }}
+                      className={`cursor-pointer flex items-center justify-between px-2.5 py-1.5 rounded-xl border hover:border-blue-400 hover:bg-blue-50/50 transition text-xs ${
+                        chosenBill?.id === b.id ? 'bg-blue-50 border-blue-400' : 'bg-slate-50 border-slate-200/80'
+                      }`}
+                      title="Click to pay this bill only"
                     >
                       <div className="flex items-center gap-1.5 min-w-0">
                         <span className="font-mono font-bold text-slate-800 truncate">

@@ -224,6 +224,11 @@ export interface Customer {
   discountPercentage: number;
   creditLimit: number;
   outstandingBalance: number;
+  /** Owed before the app was used; already part of outstandingBalance */
+  openingBalance?: number;
+  openingBalanceDate?: string | null;
+  /** What is still unpaid of openingBalance (customer list only) */
+  openingDue?: number;
   maxCreditInvoices?: number;
   createdAt: string;
   updatedAt: string;

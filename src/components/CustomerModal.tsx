@@ -3,6 +3,7 @@ import { X, Check } from 'lucide-react';
 import { Customer, Route } from '../types';
 import { CustomerService, RouteService } from '../services/api';
 import { useCurrency } from '../context/CurrencyContext';
+import { localYmd } from '../utils/localDate';
 
 interface CustomerModalProps {
   customer: Customer | null;
@@ -10,6 +11,8 @@ interface CustomerModalProps {
   onClose: () => void;
   onSaved: (customer?: Customer) => void;
   defaultRouteId?: string;
+  /** Office screens only: reps may not set what a customer owed before the app */
+  showOpeningBalance?: boolean;
 }
 
 export const CustomerModal: React.FC<CustomerModalProps> = ({
@@ -17,7 +20,8 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({
   isOpen,
   onClose,
   onSaved,
-  defaultRouteId
+  defaultRouteId,
+  showOpeningBalance = false
 }) => {
   const { currencyConfig } = useCurrency();
   const [routes, setRoutes] = useState<Route[]>([]);
@@ -30,7 +34,9 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({
     routeId: defaultRouteId || '',
     pricingTier: 'STANDARD',
     discountPercentage: '0',
-    creditLimit: '50000'
+    creditLimit: '50000',
+    openingBalance: '',
+    openingBalanceDate: localYmd()
   });
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -52,7 +58,9 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({
         routeId: customer.routeId || defaultRouteId || '',
         pricingTier: customer.pricingTier,
         discountPercentage: customer.discountPercentage.toString(),
-        creditLimit: customer.creditLimit.toString()
+        creditLimit: customer.creditLimit.toString(),
+        openingBalance: customer.openingBalance ? customer.openingBalance.toString() : '',
+        openingBalanceDate: customer.openingBalanceDate ? localYmd(new Date(customer.openingBalanceDate)) : localYmd()
       });
     } else {
       setFormData({
@@ -64,7 +72,9 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({
         routeId: defaultRouteId || '',
         pricingTier: 'STANDARD',
         discountPercentage: '0',
-        creditLimit: '50000'
+        creditLimit: '50000',
+        openingBalance: '',
+        openingBalanceDate: localYmd()
       });
     }
     setError(null);
@@ -73,6 +83,8 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({
   const submittingRef = useRef(false);
 
   if (!isOpen) return null;
+
+  const askOpening = showOpeningBalance && customer?.code !== 'WALK-IN';
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -87,6 +99,10 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({
       setError('Please select an Assigned Route. Every customer must belong to an active route.');
       return;
     }
+
+    const openingFields = askOpening
+      ? { openingBalance: parseFloat(formData.openingBalance || '0'), openingBalanceDate: formData.openingBalanceDate }
+      : {};
 
     submittingRef.current = true;
     setLoading(true);
@@ -104,7 +120,8 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({
           routeId: formData.routeId.trim(),
           pricingTier: formData.pricingTier as any,
           discountPercentage: parseFloat(formData.discountPercentage || '0'),
-          creditLimit: parseFloat(formData.creditLimit || '50000')
+          creditLimit: parseFloat(formData.creditLimit || '50000'),
+          ...openingFields
         });
       } else {
         savedCust = await CustomerService.create({
@@ -116,7 +133,8 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({
           routeId: formData.routeId.trim(),
           pricingTier: formData.pricingTier as any,
           discountPercentage: parseFloat(formData.discountPercentage || '0'),
-          creditLimit: parseFloat(formData.creditLimit || '50000')
+          creditLimit: parseFloat(formData.creditLimit || '50000'),
+          ...openingFields
         });
       }
       onSaved(savedCust);
@@ -294,6 +312,45 @@ export const CustomerModal: React.FC<CustomerModalProps> = ({
               />
             </div>
           </div>
+
+          {askOpening && (
+            <div className="border-t border-slate-100 pt-4">
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label htmlFor="opening-balance" className="text-xs font-bold uppercase tracking-wider text-slate-400 block mb-1">
+                    Opening Balance ({currencyConfig.symbol})
+                  </label>
+                  <input
+                    id="opening-balance"
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={formData.openingBalance}
+                    onChange={e => setFormData({ ...formData, openingBalance: e.target.value })}
+                    placeholder="0"
+                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-sm font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#0071E3]"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="opening-date" className="text-xs font-bold uppercase tracking-wider text-slate-400 block mb-1">
+                    Owed As At
+                  </label>
+                  <input
+                    id="opening-date"
+                    type="date"
+                    max={localYmd()}
+                    required={parseFloat(formData.openingBalance) > 0}
+                    value={formData.openingBalanceDate}
+                    onChange={e => setFormData({ ...formData, openingBalanceDate: e.target.value })}
+                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-sm font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#0071E3]"
+                  />
+                </div>
+              </div>
+              <p className="text-xs text-slate-500 mt-1.5">
+                What this customer owed before you started using this app. Do not include bills that you also add to the app.
+              </p>
+            </div>
+          )}
 
           <div className="flex justify-end gap-3 pt-4 border-t border-slate-100">
             <button

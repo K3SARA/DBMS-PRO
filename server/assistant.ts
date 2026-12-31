@@ -760,7 +760,7 @@ function makeAnswerers(d: AssistantDeps) {
     const unpaid = await prisma.order.count({ where: { customerId: c.id, status: { not: 'CANCELLED' }, balanceAmount: { gt: 0.009 } } });
     const lines = [
       `${c.name} (${c.code}${c.route ? `, ${c.route.name}` : ''}${c.phone ? `, ${c.phone}` : ''}):`,
-      `- Outstanding: ${rs(c.outstandingBalance)} (credit limit ${rs(c.creditLimit)}), unpaid bills: ${unpaid}`,
+      `- Outstanding: ${rs(c.outstandingBalance)} (credit limit ${rs(c.creditLimit)}), unpaid bills: ${unpaid}${c.openingBalance > 0 ? `, opening balance was ${rs(c.openingBalance)}` : ''}`,
       bills.length ? '- Latest bills:' : '- No bills yet.',
       ...bills.map((b: any) => `   ${b.paperBillNumber || b.orderNumber}, ${fmtD(new Date(b.createdAt))}: ${rs(b.netTotal)}, ${b.status === 'CANCELLED' ? 'cancelled' : b.balanceAmount > 0.009 ? `${rs(b.balanceAmount)} due` : 'paid'} (${b.paymentMethod})`),
       ...(pays.length ? ['- Latest payments:', ...pays.map((p: any) => `   ${fmtD(new Date(p.createdAt))}: ${rs(p.amount)} ${p.paymentMethod}${p.chequeStatus && p.paymentMethod === 'CHEQUE' ? ` (${p.chequeStatus})` : ''}`)] : [])

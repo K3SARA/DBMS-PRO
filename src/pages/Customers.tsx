@@ -50,7 +50,9 @@ export const Customers: React.FC<CustomersProps> = ({ onViewInvoice: _onViewInvo
   const [isReceiptModalOpen, setIsReceiptModalOpen] = useState(false);
 
   // History Drawer
-  const [historyCustomer, setHistoryCustomer] = useState<Customer | null>(null);
+  const [openedCustomer, setHistoryCustomer] = useState<Customer | null>(null);
+  // The list is reloaded after each payment, so its copy has the latest balance
+  const historyCustomer = openedCustomer && (customers.find((c) => c.id === openedCustomer.id) || openedCustomer);
   const [historyTab, setHistoryTab] = useState<'ORDERS' | 'PAYMENTS'>('ORDERS');
   const [customerOrders, setCustomerOrders] = useState<Order[]>([]);
   const [customerPayments, setCustomerPayments] = useState<CustomerPayment[]>([]);
@@ -133,10 +135,15 @@ export const Customers: React.FC<CustomersProps> = ({ onViewInvoice: _onViewInvo
 
     if (historyCustomer && historyCustomer.id === payment.customerId) {
       try {
-        const payments = await CustomerService.getPayments(historyCustomer.id);
-        setCustomerPayments(payments);
+        await refreshHistory(historyCustomer.id);
       } catch (err) {}
     }
+  };
+
+  const refreshHistory = async (id: string) => {
+    const [orders, payments] = await Promise.all([CustomerService.getOrderHistory(id), CustomerService.getPayments(id)]);
+    setCustomerOrders(orders);
+    setCustomerPayments(payments);
   };
 
   const openHistory = async (cust: Customer, defaultTab: 'ORDERS' | 'PAYMENTS' = 'ORDERS') => {
@@ -144,12 +151,7 @@ export const Customers: React.FC<CustomersProps> = ({ onViewInvoice: _onViewInvo
     setHistoryTab(defaultTab);
     setLoadingHistory(true);
     try {
-      const [orders, payments] = await Promise.all([
-        CustomerService.getOrderHistory(cust.id),
-        CustomerService.getPayments(cust.id)
-      ]);
-      setCustomerOrders(orders);
-      setCustomerPayments(payments);
+      await refreshHistory(cust.id);
     } catch (err) {
       console.error('Failed to load customer history', err);
     } finally {
@@ -166,8 +168,7 @@ export const Customers: React.FC<CustomersProps> = ({ onViewInvoice: _onViewInvo
       await CustomerService.deletePayment(paymentId);
       setSuccessNotification('Payment receipt voided. Customer balance restored.');
       if (historyCustomer) {
-        const payments = await CustomerService.getPayments(historyCustomer.id);
-        setCustomerPayments(payments);
+        await refreshHistory(historyCustomer.id);
       }
       await loadData();
     } catch (err: any) {
@@ -523,12 +524,38 @@ export const Customers: React.FC<CustomersProps> = ({ onViewInvoice: _onViewInvo
                   <div className="py-12 text-center text-xs text-slate-400">Loading history records...</div>
                 ) : historyTab === 'ORDERS' ? (
                   /* Orders Tab */
-                  customerOrders.length === 0 ? (
+                  customerOrders.length === 0 && !historyCustomer.openingBalance ? (
                     <div className="py-12 text-center text-xs text-slate-400">
                       No sales orders logged for this client yet.
                     </div>
                   ) : (
                     <div className="space-y-2.5">
+                      {!!historyCustomer.openingBalance && (
+                        <div className="p-3.5 rounded-2xl border border-slate-200/80 bg-slate-50/60 flex items-center justify-between">
+                          <div>
+                            <p className="font-bold text-xs text-slate-900">Opening balance</p>
+                            <p className="text-[11px] text-slate-500 mt-0.5">
+                              {historyCustomer.openingBalanceDate
+                                ? `Owed as at ${new Date(historyCustomer.openingBalanceDate).toLocaleDateString('en-US', {
+                                    month: 'short',
+                                    day: 'numeric',
+                                    year: 'numeric'
+                                  })}`
+                                : 'Owed before this app was used'}
+                            </p>
+                          </div>
+                          <div className="text-right">
+                            <p className="font-bold text-xs text-slate-900 font-mono">{formatMoney(historyCustomer.openingBalance)}</p>
+                            <span
+                              className={`text-[10px] font-mono font-bold px-1.5 py-0.5 rounded inline-block mt-0.5 ${
+                                historyCustomer.openingDue ? 'text-rose-600 bg-rose-50' : 'text-emerald-700 bg-emerald-50'
+                              }`}
+                            >
+                              {historyCustomer.openingDue ? `Due: ${formatMoney(historyCustomer.openingDue)}` : 'PAID'}
+                            </span>
+                          </div>
+                        </div>
+                      )}
                       {customerOrders.map((order) => (
                         <div
                           key={order.id}
@@ -674,6 +701,7 @@ export const Customers: React.FC<CustomersProps> = ({ onViewInvoice: _onViewInvo
       <CustomerModal
         isOpen={isModalOpen}
         customer={editingCustomer}
+        showOpeningBalance
         onClose={() => setIsModalOpen(false)}
         onSaved={loadData}
       />

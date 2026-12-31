@@ -173,6 +173,8 @@ model Customer {
   discountPercentage Float    @default(0.0) // Flat discount %
   creditLimit        Float    @default(50000.0)
   outstandingBalance Float    @default(0.0) // Current credit balance
+  openingBalance     Float    @default(0.0) // Owed before the app was used; already part of outstandingBalance
+  openingBalanceDate DateTime? // The day openingBalance was owed
   maxCreditInvoices  Int      @default(1) // Max allowed unpaid bills before knock-off settlement required
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt

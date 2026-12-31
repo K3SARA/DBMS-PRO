@@ -140,7 +140,9 @@ async function ensureSchemaUpgrades() {
     ['LorryLoadingItem', 'carriedInQty', 'REAL NOT NULL DEFAULT 0', 'DOUBLE PRECISION NOT NULL DEFAULT 0'],
     ['LorryLoadingItem', 'carriedInFreeQty', 'REAL NOT NULL DEFAULT 0', 'DOUBLE PRECISION NOT NULL DEFAULT 0'],
     ['LorryLoadingItem', 'carriedOutQty', 'REAL NOT NULL DEFAULT 0', 'DOUBLE PRECISION NOT NULL DEFAULT 0'],
-    ['LorryLoadingItem', 'carriedOutFreeQty', 'REAL NOT NULL DEFAULT 0', 'DOUBLE PRECISION NOT NULL DEFAULT 0']
+    ['LorryLoadingItem', 'carriedOutFreeQty', 'REAL NOT NULL DEFAULT 0', 'DOUBLE PRECISION NOT NULL DEFAULT 0'],
+    ['Customer', 'openingBalance', 'REAL NOT NULL DEFAULT 0', 'DOUBLE PRECISION NOT NULL DEFAULT 0'],
+    ['Customer', 'openingBalanceDate', 'DATETIME', 'TIMESTAMP(3)']
   ];
   const indexes: Array<[string, string, string]> = [
     ['Order_repId_idx', 'Order', 'repId'],
@@ -1209,6 +1211,8 @@ app.post('/api/backup/import', async (req: Request, res: Response) => {
           creditLimit: Number(c.creditLimit) || 50000,
           discountPercentage: Number(c.discountPercentage) || 0,
           outstandingBalance: Number(c.outstandingBalance) || 0,
+          openingBalance: Number(c.openingBalance) || 0,
+          openingBalanceDate: c.openingBalanceDate ? new Date(c.openingBalanceDate) : null,
           maxCreditInvoices: Number(c.maxCreditInvoices) || 1
         }
       });
@@ -4093,6 +4097,46 @@ app.post('/api/lorries/:id/settle', async (req: Request, res: Response) => {
 // 6. CUSTOMER & CLIENT DIRECTORY
 // ========================================================
 
+/**
+ * What is still unpaid of each customer's opening balance. It is the oldest debt, so whatever a customer
+ * owes beyond the unpaid bills is opening balance. Working it out keeps it right after voided payments,
+ * bounced cheques and returns.
+ */
+async function openingDueOf(db: any, customers: Array<{ id: string; openingBalance: number; outstandingBalance: number }>) {
+  const withOpening = customers.filter(c => c.openingBalance > 0);
+  const due = new Map<string, number>();
+  if (!withOpening.length) return due;
+  const bills = await db.order.findMany({
+    where: { customerId: { in: withOpening.map(c => c.id) }, paymentStatus: { in: ['UNPAID', 'PARTIAL'] }, status: { not: 'CANCELLED' } },
+    select: { customerId: true, netTotal: true, paidAmount: true, balanceAmount: true }
+  });
+  const onBills = new Map<string, number>();
+  for (const b of bills) {
+    const left = b.balanceAmount > 0 ? b.balanceAmount : Math.max(0, b.netTotal - (b.paidAmount || 0));
+    onBills.set(b.customerId, (onBills.get(b.customerId) || 0) + left);
+  }
+  for (const c of withOpening) {
+    due.set(c.id, roundMoney(Math.max(0, Math.min(c.openingBalance, c.outstandingBalance - (onBills.get(c.id) || 0)))));
+  }
+  return due;
+}
+
+/** Reads the opening balance fields of a customer form; undefined when the form did not send them */
+function readOpeningBalance(req: Request): { amount: number; date: Date | null } | undefined {
+  const { openingBalance, openingBalanceDate } = req.body;
+  if (openingBalance === undefined) return undefined;
+  if (authUser(req)?.role !== 'ADMIN') throw new Error('Only an administrator can set an opening balance.');
+  const typed = Number(openingBalance || 0);
+  if (!Number.isFinite(typed) || typed < 0) throw new Error('The opening balance must be 0 or more.');
+  const amount = roundMoney(typed);
+  if (amount === 0) return { amount: 0, date: null };
+  const day = String(openingBalanceDate || localYmd(new Date()));
+  const date = new Date(`${day}T12:00:00`);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || Number.isNaN(date.getTime()) || localYmd(date) !== day) throw new Error('Choose a valid opening balance date.');
+  if (day > localYmd(new Date())) throw new Error('The opening balance date cannot be in the future.');
+  return { amount, date };
+}
+
 // List customers
 app.get('/api/customers', async (req: Request, res: Response) => {
   try {
@@ -4122,7 +4166,8 @@ app.get('/api/customers', async (req: Request, res: Response) => {
       },
       orderBy: { name: 'asc' }
     });
-    res.json(customers);
+    const openingDue = await openingDueOf(prisma, customers);
+    res.json(customers.map(c => ({ ...c, openingDue: openingDue.get(c.id) || 0 })));
   } catch (error: any) {
     res.status(500).json({ error: error.message });
   }
@@ -4147,6 +4192,7 @@ app.post('/api/customers', async (req: Request, res: Response) => {
       return res.status(400).json({ error: 'The selected route does not exist. Please select a valid route.' });
     }
 
+    const opening = readOpeningBalance(req);
     const trimmedName = name.trim();
     const trimmedPhone = phone.trim();
 
@@ -4192,7 +4238,10 @@ app.post('/api/customers', async (req: Request, res: Response) => {
         routeId: trimmedRouteId,
         pricingTier: pricingTier || 'STANDARD',
         discountPercentage: parseFloat(discountPercentage || 0),
-        creditLimit: parseFloat(creditLimit || 50000)
+        creditLimit: parseFloat(creditLimit || 50000),
+        openingBalance: opening?.amount || 0,
+        openingBalanceDate: opening?.date || null,
+        outstandingBalance: opening?.amount || 0
       },
       include: { route: true }
     });
@@ -4222,21 +4271,43 @@ app.put('/api/customers/:id', async (req: Request, res: Response) => {
       targetRouteId = trimmedRouteId;
     }
 
-    const updated = await prisma.customer.update({
-      where: { id },
-      data: {
-        name: name?.trim(),
-        companyName: companyName?.trim(),
-        phone: phone?.trim(),
-        deliveryAddress: deliveryAddress?.trim(),
-        city: city?.trim(),
-        routeId: targetRouteId,
-        pricingTier,
-        discountPercentage: discountPercentage !== undefined ? parseFloat(discountPercentage) : undefined,
-        creditLimit: creditLimit !== undefined ? parseFloat(creditLimit) : undefined,
-        outstandingBalance: outstandingBalance !== undefined ? parseFloat(outstandingBalance) : undefined
-      },
-      include: { route: true }
+    const opening = readOpeningBalance(req);
+
+    const updated = await prisma.$transaction(async (tx) => {
+      let openingData = {};
+      if (opening) {
+        const current = await tx.customer.findUniqueOrThrow({ where: { id } });
+        if (current.code === 'WALK-IN' && opening.amount > 0) throw new Error('The walk-in customer cannot have an opening balance.');
+        const change = roundMoney(opening.amount - current.openingBalance);
+        if (change < 0) {
+          const settled = roundMoney(current.openingBalance - ((await openingDueOf(tx, [current])).get(id) || 0));
+          if (opening.amount < settled) {
+            throw new Error(`${settled.toFixed(2)} of the opening balance is already settled, so it cannot be less than that.`);
+          }
+        }
+        openingData = {
+          openingBalance: opening.amount,
+          openingBalanceDate: opening.date,
+          ...(change ? { outstandingBalance: { increment: change } } : {})
+        };
+      }
+      return tx.customer.update({
+        where: { id },
+        data: {
+          name: name?.trim(),
+          companyName: companyName?.trim(),
+          phone: phone?.trim(),
+          deliveryAddress: deliveryAddress?.trim(),
+          city: city?.trim(),
+          routeId: targetRouteId,
+          pricingTier,
+          discountPercentage: discountPercentage !== undefined ? parseFloat(discountPercentage) : undefined,
+          creditLimit: creditLimit !== undefined ? parseFloat(creditLimit) : undefined,
+          outstandingBalance: outstandingBalance !== undefined ? parseFloat(outstandingBalance) : undefined,
+          ...openingData
+        },
+        include: { route: true }
+      });
     });
 
     res.json(updated);
@@ -4531,6 +4602,10 @@ app.post('/api/customers/:id/payments', async (req: Request, res: Response) => {
           });
         }
       } else {
+        // The opening balance is older than every bill, so it is paid first. That part has no bill to link to.
+        const before = await tx.customer.findUniqueOrThrow({ where: { id } });
+        remainingToAllocate = roundMoney(Math.max(0, payAmount - ((await openingDueOf(tx, [before])).get(id) || 0)));
+
         // Automatic FIFO (First-In, First-Out) knock-off against oldest unpaid bills
         const unpaidBills = await tx.order.findMany({
           where: {

@@ -66,7 +66,7 @@ export function registerBalanceSheetRoutes(app: Express, h: Helpers) {
         prisma.expense.findMany({ select: { amount: true, date: true, paymentMethod: true } }),
         prisma.purchaseOrder.findMany({ where: { status: 'RECEIVED' }, include: { items: true } }),
         prisma.supplierPayment.findMany(),
-        prisma.customer.findMany({ select: { id: true, name: true, outstandingBalance: true } }),
+        prisma.customer.findMany({ select: { id: true, name: true, outstandingBalance: true, openingBalance: true, openingBalanceDate: true } }),
         prisma.supplier.findMany({ select: { id: true, name: true, outstandingBalance: true } }),
         prisma.product.findMany({ select: { id: true, category: true, isRawMaterial: true, costPrice: true, currentStock: true, damageStock: true } }),
         prisma.lorryStock.findMany({ select: { productId: true, quantity: true } }),
@@ -129,6 +129,7 @@ export function registerBalanceSheetRoutes(app: Express, h: Helpers) {
   function receivablesAt(b: Books, at: Date) {
     const owed = new Map(b.customers.map((c) => [c.id, c.outstandingBalance || 0]));
     const add = (id: string, amount: number) => owed.set(id, (owed.get(id) || 0) + amount);
+    for (const c of b.customers) if (c.openingBalanceDate && c.openingBalanceDate > at) add(c.id, -c.openingBalance);
     for (const o of b.orders) {
       if (o.createdAt <= at || o.status === 'CANCELLED' || o.customer.code === 'WALK-IN') continue;
       add(o.customerId, Math.max(0, (o.returnAmount || 0) - Math.max(0, o.subtotal - o.discountAmount)) - h.splitBillAtBilling(o).credit);
