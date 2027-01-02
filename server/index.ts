@@ -8,6 +8,8 @@ import { registerAssistantRoutes } from './assistant';
 import { protectApi, authUser, hashPassword, isPasswordHash, unusablePassword, secureStoredPasswords, firstAdminPassword, isLastAdmin } from './auth';
 import { registerDailyEntryRoutes, isDailyCashBill, clearDailyEntryTotals } from './dailyEntry';
 import { registerBalanceSheetRoutes } from './balanceSheet';
+import { registerLedgerRoutes } from './ledger';
+import { billParts, excessReturns } from './billParts';
 
 // The business runs on Sri Lanka time. Hosted servers (Railway) run on UTC, which put "today",
 // "this month" and day-by-day report rows 5h30m out. Pin the clock unless TZ is set explicitly.
@@ -4991,6 +4993,7 @@ app.put('/api/cheques/:id/status', async (req: Request, res: Response) => {
               data: {
                 paidAmount: newPaid,
                 balanceAmount: newBal,
+                cashReceived: newPaid,
                 paymentStatus: newStatus
               }
             });
@@ -5020,6 +5023,7 @@ app.put('/api/cheques/:id/status', async (req: Request, res: Response) => {
               data: {
                 paidAmount: newPaid,
                 balanceAmount: newBal,
+                cashReceived: newPaid,
                 paymentStatus: newStatus
               }
             });
@@ -5936,11 +5940,9 @@ app.patch('/api/orders/:id/status', async (req: Request, res: Response) => {
         // Undo exactly what this bill did to the customer's balance when it was made: the credit it
         // added, less any excess return credit it gave. Payments made on it later stay with the customer
         // as credit. (Was: only the part still unpaid, so a later payment on a cancelled bill vanished.)
-        const atBillingCredit = splitBillAtBilling(existing as any).credit;
-        const excessReturnCredit = Math.max(0, (existing.returnAmount || 0) - Math.max(0, (existing.subtotal || 0) - (existing.discountAmount || 0)));
-        const balanceEffect = roundMoney(atBillingCredit - excessReturnCredit);
+        let balanceEffect = billParts(existing).receivable;
 
-        // A cheque bill's own cheque receipt is void with the bill (it never changed the balance)
+        // A cheque bill's own cheque receipt is void with the bill. If it bounced, the debt is already back on the balance.
         if (existing.paymentMethod === 'CHEQUE') {
           const chequeReceipts = await tx.customerPayment.findMany({
             where: { paymentMethod: 'CHEQUE', allocations: { some: { orderId: existing.id } } },
@@ -5948,16 +5950,13 @@ app.patch('/api/orders/:id/status', async (req: Request, res: Response) => {
           });
           for (const p of chequeReceipts) {
             if (!isBillTimeCheque(p) || p.allocations.some(a => a.orderId !== existing.id)) continue;
-            // A bounced bill cheque had put the bill back on the balance: take that off too
-            if ((p as any).chequeStatus === 'BOUNCED' && existing.customer.code !== 'WALK-IN') {
-              await tx.customer.update({ where: { id: existing.customerId }, data: { outstandingBalance: { decrement: p.amount } } });
-            }
+            if ((p as any).chequeStatus !== 'BOUNCED') balanceEffect = roundMoney(balanceEffect - p.amount);
             await tx.billPaymentAllocation.deleteMany({ where: { paymentId: p.id } });
             await tx.customerPayment.delete({ where: { id: p.id } });
           }
         }
 
-        if (Math.abs(balanceEffect) > 0.009 && existing.customer.code !== 'WALK-IN') {
+        if (Math.abs(balanceEffect) > 0.009) {
           await tx.customer.update({
             where: { id: existing.customerId },
             data: { outstandingBalance: { decrement: balanceEffect } }
@@ -8247,9 +8246,11 @@ async function computeProfitAndLoss(startDate: Date, endDate: Date) {
     }>();
 
     for (const order of orders) {
+      // Goods returned for more than the bill is worth are credited to the customer, so they lower the sales too
+      const netSales = order.netTotal - excessReturns(order);
       grossRevenue += order.subtotal;
       discounts += order.discountAmount;
-      netRevenue += order.netTotal;
+      netRevenue += netSales;
       cashCollected += billTimeCash(order);
       returnsDeducted += order.returnAmount || 0;
 
@@ -8257,7 +8258,7 @@ async function computeProfitAndLoss(startDate: Date, endDate: Date) {
       const channel = channelMap.get(channelKey);
       if (channel) {
         channel.billsCount += 1;
-        channel.netRevenue += order.netTotal;
+        channel.netRevenue += netSales;
       }
 
       const dateKey = localYmd(order.createdAt);
@@ -8266,7 +8267,7 @@ async function computeProfitAndLoss(startDate: Date, endDate: Date) {
         dayStat = { date: dateKey, revenue: 0, cost: 0, profit: 0, margin: 0 };
         dailyMap.set(dateKey, dayStat);
       }
-      dayStat.revenue += order.netTotal;
+      dayStat.revenue += netSales;
 
       for (const item of order.items) {
         const prod = item.product;
@@ -10358,7 +10359,8 @@ app.get('/api/rep-locations', async (_req: Request, res: Response) => {
 
 // In-app assistant (admins only), built in: no AI service or API key
 registerDailyEntryRoutes(app, { parseQty, roundQty, roundMoney, localYmd, assertQtyAllowed, withBillingSplit, isBillTimeCheque });
-registerBalanceSheetRoutes(app, { roundMoney, localYmd, splitBillAtBilling, isBillTimeCheque, computeProfitAndLoss, getSettings });
+const balanceSheet = registerBalanceSheetRoutes(app, { roundMoney, localYmd, computeProfitAndLoss, getSettings });
+registerLedgerRoutes(app, { roundMoney, localYmd, getSettings }, balanceSheet);
 registerAssistantRoutes(app, { prisma, localYmd, splitBillAtBilling, computeLoadingTotals, isBillTimeCheque, textMatch, computeProfitAndLoss, settlementSummary });
 
 // ========================================================

@@ -40,7 +40,11 @@ import {
   DailyTotalRow,
   OfficeOverview,
   AccountEntry,
-  BalanceSheetData
+  BalanceSheetData,
+  LedgerSummary,
+  LedgerAccountData,
+  LedgerJournal,
+  LedgerChecks
 } from '../types';
 
 // Dynamic API URL:
@@ -417,6 +421,18 @@ export const BalanceSheetService = {
     (id ? api.put<AccountEntry>(`/balance-sheet/entries/${id}`, data) : api.post<AccountEntry>('/balance-sheet/entries', data)).then(r => r.data),
   deleteEntry: (id: string) =>
     api.delete(`/balance-sheet/entries/${id}`).then(r => r.data)
+};
+
+type LedgerQuery = { from: string; to: string; party?: string; search?: string; page?: number; all?: string; view?: string };
+export const LedgerService = {
+  get: (from: string, to: string) =>
+    api.get<LedgerSummary>('/ledger', { params: { from, to } }).then(r => r.data),
+  getChecks: (to: string) =>
+    api.get<LedgerChecks>('/ledger/checks', { params: { to } }).then(r => r.data),
+  getAccount: (id: string, params: LedgerQuery) =>
+    api.get<LedgerAccountData>(`/ledger/account/${encodeURIComponent(id)}`, { params }).then(r => r.data),
+  getJournal: (params: LedgerQuery) =>
+    api.get<LedgerJournal>('/ledger/journal', { params }).then(r => r.data)
 };
 
 export const SupplierService = {

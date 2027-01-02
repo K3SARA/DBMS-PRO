@@ -6,6 +6,7 @@ import { useCurrency } from '../context/CurrencyContext';
 import { useLiveRefresh } from '../hooks/useLiveRefresh';
 import { AccountEntryModal, ENTRY_KINDS, settleLabel } from '../components/AccountEntryModal';
 import { printReport, PrintTable } from '../utils/reportPrint';
+import { downloadCsv } from '../utils/csv';
 import { localYmd } from '../utils/localDate';
 
 interface BalanceSheetProps {
@@ -185,13 +186,7 @@ export const BalanceSheet: React.FC<BalanceSheetProps> = ({ isActive = true, onN
     row('TOTAL ASSETS', data.totals.assets, before?.assets);
     (['currentLiabilities', 'longTermLiabilities', 'equity'] as Section[]).forEach(section);
     row('TOTAL LIABILITIES AND EQUITY', Math.round(ownerTotal(data.totals) * 100) / 100, before && Math.round(ownerTotal(before) * 100) / 100);
-    // A leading = + - or @ in a typed name would run as a formula in Excel
-    const cell = (v: string | number) => (typeof v === 'number' ? String(v) : `"${v.replace(/^([=+\-@])/, "'$1").replace(/"/g, '""')}"`);
-    const link = document.createElement('a');
-    link.href = URL.createObjectURL(new Blob(['\ufeff' + rows.map((r) => r.map(cell).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' }));
-    link.download = `Balance_Sheet_${data.date}.csv`;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    downloadCsv(`Balance_Sheet_${data.date}.csv`, rows);
   };
 
   const renderSection = (s: Section, alwaysTotal = true) => {

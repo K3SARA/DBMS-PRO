@@ -547,6 +547,82 @@ export interface BalanceSheetData {
   cashNegative: boolean;
 }
 
+/** Amounts are plus for debit and minus for credit */
+export interface LedgerFigures {
+  opening: number;
+  debit: number;
+  credit: number;
+  closing: number;
+  openingQty: number;
+  qtyIn: number;
+  qtyOut: number;
+  closingQty: number;
+}
+
+export interface LedgerAccount {
+  id: string;
+  name: string;
+  group: 'asset' | 'liability' | 'equity' | 'income' | 'expense';
+  /** What the account is split by, e.g. "Customer" */
+  parties?: string;
+  note?: string;
+}
+
+export interface LedgerParty {
+  id: string;
+  name: string;
+  code?: string;
+  phone?: string;
+  unit?: string;
+}
+
+export interface LedgerSummary {
+  from: string;
+  to: string;
+  yearStart: string;
+  accounts: (LedgerAccount & LedgerFigures)[];
+  totals: { openingDebit: number; openingCredit: number; debit: number; credit: number; closingDebit: number; closingCredit: number };
+}
+
+export interface LedgerAccountData extends LedgerFigures {
+  account: LedgerAccount;
+  party: LedgerParty | null;
+  from: string;
+  to: string;
+  parties: (LedgerParty & LedgerFigures)[];
+  lines: {
+    date: string; kind: string; ref: string; text: string; party: string | null; orderId: string | null;
+    debit: number; credit: number; balance: number; qty: number; balanceQty: number;
+  }[];
+  page: number;
+  pages: number;
+  count: number;
+}
+
+export interface LedgerJournal {
+  from: string;
+  to: string;
+  amount: number;
+  page: number;
+  pages: number;
+  count: number;
+  entries: {
+    date: string; kind: string; ref: string; text: string; orderId: string | null;
+    lines: { account: string; name: string; party: string | null; debit: number; credit: number }[];
+  }[];
+}
+
+/** The ledger compared with the balance sheet */
+export interface LedgerChecks {
+  to: string;
+  debits: number;
+  credits: number;
+  entries: number;
+  rows: { label: string; ledger: number; sheet: number; ok: boolean }[];
+  toCheck: number;
+  unexplained: { kind: 'customer' | 'supplier'; name: string; amount: number }[];
+}
+
 export interface DailyTotalRow {
   productId: string;
   unitPrice: number;

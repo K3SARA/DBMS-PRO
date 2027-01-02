@@ -1,5 +1,6 @@
 import type { Express, Request, Response } from 'express';
 import { prisma } from './prisma';
+import { billParts } from './billParts';
 
 /**
  * Balance sheet for any date.
@@ -11,8 +12,6 @@ import { prisma } from './prisma';
 interface Helpers {
   roundMoney: (n: number) => number;
   localYmd: (d: Date) => string;
-  splitBillAtBilling: (o: any) => { paid: number; credit: number };
-  isBillTimeCheque: (p: any) => boolean;
   computeProfitAndLoss: (from: Date, to: Date) => Promise<any>;
   getSettings: () => Promise<any>;
 }
@@ -28,11 +27,13 @@ const CATEGORIES: Record<string, string[]> = {
   OTHER_ASSET: ['PREPAID', 'LENT', 'OTHER', 'DEPOSIT', 'INVESTMENT'],
   OTHER_LIABILITY: ['BILL', 'TAX', 'CUSTOMER_DEPOSIT', 'OTHER']
 };
-const ASSET_LABELS: Record<string, string> = {
+export const ASSET_LABELS: Record<string, string> = {
   LAND: 'Land', BUILDING: 'Buildings', VEHICLE: 'Vehicles', EQUIPMENT: 'Machines and equipment',
   FURNITURE: 'Furniture and fittings', COMPUTER: 'Computers and phones', INTANGIBLE: 'Software and other rights'
 };
 const MONEY_ACCOUNTS = ['CASH', 'BANK'];
+/** One change in the units of an item held in the store or on lorries */
+export interface StockEvent { date: Date; productId: string; qty: number; kind: 'SALE' | 'FREE' | 'RETURN' | 'PURCHASE' | 'MOVE'; source: any }
 const SETTLED = ['LOAN', 'OTHER_LIABILITY', 'OTHER_ASSET'];
 const NEAR_ZERO = 0.005;
 
@@ -43,6 +44,8 @@ const parseDay = (value: unknown, localYmd: (d: Date) => string): Date => {
   if (!day || localYmd(day) !== value) throw new Error('Choose a valid date.');
   return day;
 };
+
+export type BalanceSheetCore = ReturnType<typeof registerBalanceSheetRoutes>;
 
 export function registerBalanceSheetRoutes(app: Express, h: Helpers) {
   const { roundMoney, localYmd } = h;
@@ -55,22 +58,22 @@ export function registerBalanceSheetRoutes(app: Express, h: Helpers) {
         prisma.accountEntry.findMany({ orderBy: [{ date: 'asc' }, { createdAt: 'asc' }] }),
         prisma.order.findMany({
           select: {
-            orderNumber: true, customerId: true, createdAt: true, status: true, paymentMethod: true, netTotal: true, paidAmount: true, cashReceived: true,
+            id: true, orderNumber: true, paperBillNumber: true, customerId: true, createdAt: true, status: true, paymentMethod: true, paymentStatus: true, netTotal: true, paidAmount: true, cashReceived: true,
             subtotal: true, discountAmount: true, returnAmount: true, lorryId: true, customer: { select: { code: true } },
             allocations: { select: { amount: true, payment: { select: { chequeStatus: true } } } }
           }
         }),
         prisma.customerPayment.findMany({
-          include: { allocations: { select: { amount: true, order: { select: { paymentMethod: true, createdAt: true } } } }, customer: { select: { name: true } } }
+          include: { customer: { select: { name: true } } }
         }),
-        prisma.expense.findMany({ select: { amount: true, date: true, paymentMethod: true } }),
+        prisma.expense.findMany(),
         prisma.purchaseOrder.findMany({ where: { status: 'RECEIVED' }, include: { items: true } }),
         prisma.supplierPayment.findMany(),
-        prisma.customer.findMany({ select: { id: true, name: true, outstandingBalance: true, openingBalance: true, openingBalanceDate: true } }),
-        prisma.supplier.findMany({ select: { id: true, name: true, outstandingBalance: true } }),
-        prisma.product.findMany({ select: { id: true, category: true, isRawMaterial: true, costPrice: true, currentStock: true, damageStock: true } }),
+        prisma.customer.findMany({ select: { id: true, code: true, name: true, companyName: true, phone: true, outstandingBalance: true, openingBalance: true, openingBalanceDate: true } }),
+        prisma.supplier.findMany({ select: { id: true, code: true, name: true, phone: true, outstandingBalance: true } }),
+        prisma.product.findMany({ select: { id: true, name: true, sku: true, unit: true, category: true, isRawMaterial: true, costPrice: true, currentStock: true, damageStock: true } }),
         prisma.lorryStock.findMany({ select: { productId: true, quantity: true } }),
-        prisma.stockMovement.findMany({ select: { productId: true, type: true, quantity: true, isFreeIssue: true, referenceId: true, createdAt: true } }),
+        prisma.stockMovement.findMany({ select: { id: true, productId: true, type: true, quantity: true, isFreeIssue: true, referenceId: true, notes: true, createdAt: true } }),
         prisma.appSetting.findMany({ where: { key: { startsWith: 'daily-cash:' } } }),
         prisma.payroll.findMany({ where: { paymentStatus: { not: 'DRAFT' } }, include: { employee: { select: { fullName: true } } } }),
         prisma.salaryAdvance.findMany({
@@ -90,11 +93,12 @@ export function registerBalanceSheetRoutes(app: Express, h: Helpers) {
     };
     const accountOf = (method: string | null) => ((method || 'CASH') === 'CASH' ? 'CASH' : 'BANK');
     for (const o of orders) {
-      if (o.status !== 'CANCELLED' && o.paymentMethod !== 'CHEQUE') flow('CASH', o.createdAt, h.splitBillAtBilling(o).paid);
+      if (o.status !== 'CANCELLED') flow('CASH', o.createdAt, billParts(o).cash);
     }
     for (const p of payments) {
+      const { cleared } = chequeDates(p);
       if (p.paymentMethod !== 'CHEQUE') flow(accountOf(p.paymentMethod), p.createdAt, p.amount);
-      else if (p.chequeStatus === 'CLEARED') flow('BANK', p.clearedDate || p.updatedAt, p.amount);
+      else if (cleared) flow('BANK', cleared, p.amount);
     }
     for (const e of expenses) flow(accountOf(e.paymentMethod), e.date, -e.amount);
     for (const p of purchases) flow(accountOf(p.paymentMethod), p.date, -p.paidAmount);
@@ -110,7 +114,7 @@ export function registerBalanceSheetRoutes(app: Express, h: Helpers) {
         if (parent) flow(e.account, e.date, ['ASSET', 'OTHER_ASSET'].includes(parent.type) ? e.amount : -e.amount);
       }
     }
-    return { entries, settlements, flows, orders, payments, purchases, supplierPayments, customers, suppliers, products, lorryStocks, movements, snapshots, payrolls, advances };
+    return { entries, settlements, flows, orders, payments, expenses, purchases, supplierPayments, customers, suppliers, products, lorryStocks, movements, snapshots, payrolls, advances };
   }
   type Books = Awaited<ReturnType<typeof loadBooks>>;
 
@@ -131,15 +135,26 @@ export function registerBalanceSheetRoutes(app: Express, h: Helpers) {
     const add = (id: string, amount: number) => owed.set(id, (owed.get(id) || 0) + amount);
     for (const c of b.customers) if (c.openingBalanceDate && c.openingBalanceDate > at) add(c.id, -c.openingBalance);
     for (const o of b.orders) {
-      if (o.createdAt <= at || o.status === 'CANCELLED' || o.customer.code === 'WALK-IN') continue;
-      add(o.customerId, Math.max(0, (o.returnAmount || 0) - Math.max(0, o.subtotal - o.discountAmount)) - h.splitBillAtBilling(o).credit);
+      if (o.createdAt > at && o.status !== 'CANCELLED') add(o.customerId, -billParts(o).receivable);
     }
     for (const p of b.payments) {
-      const onBill = h.isBillTimeCheque(p); // settled its own bill, so it never lowered the balance
-      if (p.createdAt > at && !onBill) add(p.customerId, p.amount);
-      if (p.chequeStatus === 'BOUNCED' && (p.bouncedDate || p.updatedAt) > at) add(p.customerId, -p.amount);
+      if (p.createdAt > at) add(p.customerId, roundMoney(p.amount));
+      const { bounced } = chequeDates(p);
+      if (bounced && bounced > at) add(p.customerId, -roundMoney(p.amount));
     }
     return b.customers.map((c) => ({ label: c.name, amount: roundMoney(owed.get(c.id) || 0) }));
+  }
+
+  /** When a cheque was banked, cleared or bounced. Never before it was received, even if an earlier day was typed. */
+  function chequeDates(p: { paymentMethod: string; chequeStatus: string | null; createdAt: Date; updatedAt: Date; depositDate: Date | null; clearedDate: Date | null; bouncedDate: Date | null }) {
+    const from = (d: Date) => (d > p.createdAt ? d : p.createdAt);
+    const isCheque = p.paymentMethod === 'CHEQUE';
+    const cleared = isCheque && p.chequeStatus === 'CLEARED' ? from(p.clearedDate || p.updatedAt) : null;
+    const bounced = isCheque && p.chequeStatus === 'BOUNCED' ? from(p.bouncedDate || p.updatedAt) : null;
+    const closed = cleared || bounced;
+    const banked = p.chequeStatus === 'DEPOSITED' ? p.depositDate || p.updatedAt : closed ? p.depositDate : null;
+    const deposited = isCheque && banked && (!closed || from(banked) <= closed) ? from(banked) : null;
+    return { cleared, bounced, closed, deposited };
   }
 
   function chequesAt(b: Books, at: Date) {
@@ -147,9 +162,8 @@ export function registerBalanceSheetRoutes(app: Express, h: Helpers) {
     const deposited: Detail[] = [];
     for (const p of b.payments) {
       if (p.paymentMethod !== 'CHEQUE' || p.createdAt > at) continue;
-      if (p.chequeStatus === 'CLEARED' && (p.clearedDate || p.updatedAt) <= at) continue;
-      if (p.chequeStatus === 'BOUNCED' && (p.bouncedDate || p.updatedAt) <= at) continue;
-      const depositedOn = p.chequeStatus === 'DEPOSITED' ? p.depositDate || p.updatedAt : p.chequeStatus === 'PENDING' ? null : p.depositDate;
+      const { deposited: depositedOn, closed } = chequeDates(p);
+      if (closed && closed <= at) continue;
       (depositedOn && depositedOn <= at ? deposited : inHand).push({ label: `${p.customer.name}${p.chequeNumber ? `, ${p.chequeNumber}` : ''}`, amount: p.amount });
     }
     return { inHand, deposited };
@@ -163,48 +177,67 @@ export function registerBalanceSheetRoutes(app: Express, h: Helpers) {
     return b.suppliers.map((s) => ({ label: s.name, amount: roundMoney(owed.get(s.id)!) }));
   }
 
-  /** Units of each item in the store and on lorries. Free issue stock has no cost, so it is left out. */
-  async function stockAt(b: Books, at: Date) {
-    const units = new Map(b.products.map((p) => [p.id, p.currentStock]));
-    const add = (id: string, qty: number) => units.has(id) && units.set(id, units.get(id)! + qty);
-    for (const s of b.lorryStocks) add(s.productId, s.quantity);
-    if (at < new Date()) {
-      // Take back what happened after the date. Bills and purchases count on their own date, not the day they were typed.
-      const bills = await prisma.order.findMany({
-        where: { createdAt: { gt: at }, status: { not: 'CANCELLED' } },
-        select: {
-          orderNumber: true, lorryId: true, items: { select: { productId: true, quantity: true, freeQuantity: true } },
-          returns: { where: { returnType: 'RESALE' }, select: { productId: true, quantity: true } }
-        }
-      });
-      const freeIssued = new Map<string, number>(); // free units that came out of free issue stock
-      for (const m of b.movements) {
-        if (m.type === 'OUTBOUND' && m.isFreeIssue) freeIssued.set(`${m.referenceId}|${m.productId}`, -m.quantity);
+  /**
+   * Every change after a moment in the units held, free issue stock left out because it has no cost.
+   * Bills and purchases count on their own date, not the day they were typed.
+   */
+  async function stockEvents(b: Books, after: Date | null): Promise<StockEvent[]> {
+    const bills = await prisma.order.findMany({
+      where: { ...(after ? { createdAt: { gt: after } } : {}), status: { not: 'CANCELLED' } },
+      select: {
+        id: true, orderNumber: true, lorryId: true, createdAt: true, items: { select: { productId: true, quantity: true, freeQuantity: true } },
+        returns: { where: { returnType: 'RESALE' }, select: { productId: true, quantity: true } }
       }
-      for (const s of b.snapshots) {
-        const order = `CASH-${s.key.slice('daily-cash:'.length).replace(/-/g, '')}`;
-        try {
-          for (const [id, qty] of Object.entries(JSON.parse(s.value).fromFree || {})) freeIssued.set(`${order}|${id}`, Number(qty) || 0);
-        } catch { /* unreadable totals: treated as no free stock used */ }
-      }
-      for (const o of bills) {
-        for (const i of o.items) {
-          const free = i.freeQuantity || 0;
-          add(i.productId, i.quantity + (o.lorryId ? 0 : Math.max(0, free - (freeIssued.get(`${o.orderNumber}|${i.productId}`) || 0))));
-        }
-        for (const r of o.returns) add(r.productId, -r.quantity);
-      }
-      for (const p of b.purchases) if (p.date > at) for (const i of p.items) add(i.productId, -i.quantity);
-
-      const documents = new Set([...b.orders.map((o) => o.orderNumber), ...b.purchases.map((p) => p.orderNumber)]);
-      for (const m of b.movements) {
-        if (m.createdAt <= at || m.isFreeIssue || (m.referenceId && documents.has(m.referenceId))) continue;
-        if (['INBOUND', 'ADJUSTMENT', 'MANUFACTURING_CONSUMPTION', 'MANUFACTURING_OUTPUT'].includes(m.type)) add(m.productId, -m.quantity);
-      }
+    });
+    const freeIssued = new Map<string, number>(); // free units that came out of free issue stock
+    for (const m of b.movements) {
+      const key = `${m.referenceId}|${m.productId}`;
+      if (m.type === 'OUTBOUND' && m.isFreeIssue) freeIssued.set(key, (freeIssued.get(key) || 0) - m.quantity);
     }
+    for (const s of b.snapshots) {
+      const order = `CASH-${s.key.slice('daily-cash:'.length).replace(/-/g, '')}`;
+      try {
+        for (const [id, qty] of Object.entries(JSON.parse(s.value).fromFree || {})) freeIssued.set(`${order}|${id}`, Number(qty) || 0);
+      } catch { /* unreadable totals: treated as no free stock used */ }
+    }
+    const events: StockEvent[] = [];
+    const add = (date: Date, productId: string, qty: number, kind: StockEvent['kind'], source: any) => {
+      if (qty && (!after || date > after)) events.push({ date, productId, qty, kind, source });
+    };
+    for (const o of bills) {
+      for (const i of o.items) {
+        add(o.createdAt, i.productId, -i.quantity, 'SALE', o);
+        const key = `${o.orderNumber}|${i.productId}`;
+        const fromFree = Math.min(i.freeQuantity || 0, freeIssued.get(key) || 0);
+        if (freeIssued.has(key)) freeIssued.set(key, freeIssued.get(key)! - fromFree); // the same item can be on two lines
+        if (!o.lorryId) add(o.createdAt, i.productId, -((i.freeQuantity || 0) - fromFree), 'FREE', o);
+      }
+      for (const r of o.returns) add(o.createdAt, r.productId, r.quantity, 'RETURN', o);
+    }
+    for (const p of b.purchases) for (const i of p.items) add(p.date, i.productId, i.quantity, 'PURCHASE', p);
+
+    const documents = new Set([...b.orders.map((o) => o.orderNumber), ...b.purchases.map((p) => p.orderNumber)]);
+    for (const m of b.movements) {
+      if (m.isFreeIssue || (m.referenceId && documents.has(m.referenceId))) continue;
+      if (['INBOUND', 'ADJUSTMENT', 'MANUFACTURING_CONSUMPTION', 'MANUFACTURING_OUTPUT'].includes(m.type)) add(m.createdAt, m.productId, m.quantity, 'MOVE', m);
+    }
+    return events;
+  }
+
+  /** Units of each item now, in the store and on lorries */
+  function unitsNow(b: Books) {
+    const units = new Map(b.products.map((p) => [p.id, p.currentStock]));
+    for (const s of b.lorryStocks) if (units.has(s.productId)) units.set(s.productId, units.get(s.productId)! + s.quantity);
+    return units;
+  }
+  const stockValue = (units: number, costPrice: number) => roundMoney(Math.max(0, Math.round(units * 10000) / 10000) * costPrice);
+
+  async function stockAt(b: Books, at: Date) {
+    const units = unitsNow(b);
+    for (const e of await stockEvents(b, at)) if (units.has(e.productId)) units.set(e.productId, units.get(e.productId)! - e.qty);
     const groups = new Map<string, number>();
     for (const p of b.products) {
-      const value = Math.max(0, units.get(p.id) || 0) * p.costPrice;
+      const value = stockValue(units.get(p.id) || 0, p.costPrice);
       if (value > NEAR_ZERO) groups.set(p.category || 'Other', (groups.get(p.category || 'Other') || 0) + value);
     }
     return [...groups].map(([label, amount]) => ({ label, amount: roundMoney(amount) }));
@@ -510,4 +543,6 @@ export function registerBalanceSheetRoutes(app: Express, h: Helpers) {
       res.status(400).json({ error: error.message });
     }
   });
+
+  return { loadBooks, sheetAt, yearStartOf, stockEvents, unitsNow, stockValue, chequeDates, depreciationOf, parseDay: (v: unknown) => parseDay(v, localYmd) };
 }

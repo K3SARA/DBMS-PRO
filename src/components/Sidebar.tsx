@@ -1,6 +1,7 @@
 import React from 'react';
 import {
   LayoutDashboard,
+  BookOpen,
   Boxes,
   Truck,
   Receipt,
@@ -93,6 +94,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       items: [
         { id: 'expenses', label: 'Expenses', icon: TrendingDown },
         { id: 'reports', label: 'Reports', icon: BarChart3 },
+        { id: 'ledger', label: 'Ledger', icon: BookOpen },
         { id: 'balance-sheet', label: 'Balance Sheet', icon: Scale },
         { id: 'settings', label: 'Settings', icon: SettingsIcon }
       ]
@@ -127,6 +129,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         { id: 'cheques', label: 'Cheque Management', icon: CreditCard, badge: 'PDC', badgeTone: 'inward' },
         { id: 'expenses', label: 'Expenses & Opex', icon: TrendingDown, badge: 'Outflow', badgeTone: 'expense' },
         { id: 'pnl', label: 'Profit & Loss', icon: TrendingUp, badge: 'P&L', badgeTone: 'pnl' },
+        { id: 'ledger', label: 'Ledger', icon: BookOpen },
         { id: 'balance-sheet', label: 'Balance Sheet', icon: Scale },
         { id: 'free-issues', label: 'Billed Free Issues', icon: Gift, badge: 'Promo', badgeTone: 'pnl' },
         { id: 'reports', label: 'Reports & Audit', icon: BarChart3 },
